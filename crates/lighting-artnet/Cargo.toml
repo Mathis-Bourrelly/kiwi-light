@@ -1,0 +1,6 @@
+[package]
+name = "lighting-artnet"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

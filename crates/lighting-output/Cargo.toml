@@ -1,0 +1,9 @@
+[package]
+name = "lighting-output"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lighting-core = { path = "../lighting-core" }
+lighting-artnet = { path = "../lighting-artnet" }
+lighting-sacn = { path = "../lighting-sacn" }

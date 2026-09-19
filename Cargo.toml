@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lighting-core",
+    "crates/lighting-effects",
+    "crates/lighting-engine",
+    "crates/lighting-artnet",
+    "crates/lighting-sacn",
+    "crates/lighting-osc",
+    "crates/lighting-output",
+    "desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"

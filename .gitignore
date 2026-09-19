@@ -1,0 +1,11 @@
+# Rust workspace build output
+/target/
+
+# Runtime-persisted show data (patch/rig/cues/presets) — not source, regenerated on first run
+/show.lighting
+
+# Scratch logs from local dev runs
+*.log
+
+# Python bytecode cache
+__pycache__/
