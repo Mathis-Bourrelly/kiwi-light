@@ -8,4 +8,4 @@ pub use frame::{Frame, FrameError};
 pub use patch::{ColorOrder, Patch, PixelDirection, PixelFormat, UniverseRange};
 pub use pixel::Pixel;
 pub use project::{Project, ProjectError, CURRENT_SCHEMA_VERSION};
-pub use rig::{Bar, Rig};
+pub use rig::{Bar, GridCell, Rig};

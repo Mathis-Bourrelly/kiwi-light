@@ -1,5 +1,6 @@
 mod commands;
 mod engine;
+mod version;
 
 use std::sync::{Arc, Mutex};
 
@@ -9,10 +10,12 @@ use engine::EngineState;
 pub fn run() {
     let shared = Arc::new(Mutex::new(EngineState::new()));
     engine::spawn_output_worker(shared.clone());
+    engine::spawn_show_clock(shared.clone());
     engine::spawn_osc_listener(shared.clone());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(shared)
         .invoke_handler(tauri::generate_handler![
             commands::get_patch_info,
@@ -29,10 +32,13 @@ pub fn run() {
             commands::go_live,
             commands::disarm,
             commands::set_blackout,
+            commands::get_blackout,
             commands::get_diagnostics,
             commands::get_bar_layout,
             commands::set_bar_position,
             commands::reset_bar_layout,
+            commands::add_bar,
+            commands::remove_bar,
             commands::get_cues_detailed,
             commands::add_cue,
             commands::update_cue,
@@ -47,6 +53,23 @@ pub fn run() {
             commands::get_master,
             commands::set_master,
             commands::get_osc_port,
+            commands::render_effect_thumbnails,
+            commands::get_sequences,
+            commands::add_sequence,
+            commands::update_sequence,
+            commands::remove_sequence,
+            commands::duplicate_sequence,
+            commands::play_sequence,
+            commands::stop_sequence,
+            commands::get_sequence_status,
+            commands::get_scene_bindings,
+            commands::set_scene_bindings,
+            commands::inspect_bundle_file,
+            commands::export_bundle_file,
+            commands::import_bundle_file,
+            commands::export_show_file,
+            commands::open_show_file,
+            commands::get_version_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

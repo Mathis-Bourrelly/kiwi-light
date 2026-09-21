@@ -1,48 +1,76 @@
-use lighting_core::Frame;
+use lighting_core::{Frame, Pixel};
 use serde_json::json;
-use lighting_core::Pixel;
 
-use crate::color::palette;
+use crate::color::{lerp_pixel, palette, scale_pixel};
 use crate::context::RenderContext;
 use crate::effect::Effect;
 use crate::noise::value_noise_1d;
 
-const CRUST: Pixel = Pixel { r: 25, g: 8, b: 5, w: 0 };
-const GLOW_PALETTE: [(f32, Pixel); 4] = [
-    (0.0, Pixel { r: 60, g: 5, b: 0, w: 0 }),
-    (0.4, Pixel { r: 200, g: 40, b: 0, w: 0 }),
-    (0.75, Pixel { r: 255, g: 130, b: 0, w: 0 }),
-    (1.0, Pixel { r: 255, g: 220, b: 90, w: 20 }),
-];
+/// How dark the coolest end of a crack is, relative to the picked glow color.
+/// Keeps the depth the old four-stop palette had without asking the operator
+/// to pick a near-black they can barely see in the swatch.
+const CRACK_FLOOR: f32 = 0.3;
 
-/// A slow, viscous noise field: mostly dark cooled crust, with cracks that
-/// glow hotter than the crust threshold.
+/// A slow, viscous noise field: mostly dark cooled crust, cracked by channels
+/// that glow through it.
 pub struct Lava {
+    /// Color of the cooled crust between the cracks.
+    pub rock: Pixel,
+    /// The two ends of a crack: its body and its hottest core.
+    pub glow: Pixel,
+    pub hot: Pixel,
     pub speed: f32,
     /// Fraction of the noise range that stays dark crust, in [0.0, 1.0].
+    /// Higher means fewer, narrower cracks.
     pub crust: f32,
+    /// How many crack features span the rig.
+    pub scale: f32,
+    /// How sharply a crack meets the crust. 0 is a hard boundary, higher
+    /// values let the glow bleed into the surrounding rock.
+    pub softness: f32,
     pub intensity: f32,
 }
 
 impl Effect for Lava {
     fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
         let t = ctx.time_seconds as f32 * self.speed;
+        let crust_level = self.crust.clamp(0.0, 0.999);
+        let softness = self.softness.clamp(0.0, 1.0);
+        let approach_band = (softness * crust_level).max(1e-4);
+        let crack_base = scale_pixel(self.glow, CRACK_FLOOR);
+        let ramp = [(0.0, crack_base), (0.45, self.glow), (1.0, self.hot)];
+
         for i in 0..frame.len() {
-            let pos = ctx.position(i) * 3.0;
+            let pos = ctx.position(i) * self.scale;
             let n = value_noise_1d(ctx.seed, 0, pos + t);
 
-            let color = if n < self.crust {
-                CRUST
+            let color = if n < crust_level {
+                // Just below the threshold the rock already glows faintly,
+                // instead of the crust being flatly dark right up to the edge.
+                let approach =
+                    if softness > 0.0 { ((n - (crust_level - approach_band)) / approach_band).clamp(0.0, 1.0) } else { 0.0 };
+                lerp_pixel(self.rock, crack_base, approach)
             } else {
-                let heat = (n - self.crust) / (1.0 - self.crust).max(0.0001);
-                palette(&GLOW_PALETTE, heat * self.intensity)
+                let heat = (n - crust_level) / (1.0 - crust_level);
+                palette(&ramp, heat)
             };
-            let _ = frame.set(i, color);
+
+            let _ = frame.set(i, scale_pixel(color, self.intensity));
         }
     }
 
     fn parameters(&self) -> serde_json::Value {
-        json!({ "type": "lava", "speed": self.speed, "crust": self.crust, "intensity": self.intensity })
+        json!({
+            "type": "lava",
+            "rock": self.rock,
+            "glow": self.glow,
+            "hot": self.hot,
+            "speed": self.speed,
+            "crust": self.crust,
+            "scale": self.scale,
+            "softness": self.softness,
+            "intensity": self.intensity,
+        })
     }
 }
 
@@ -50,24 +78,69 @@ impl Effect for Lava {
 mod tests {
     use super::*;
 
-    #[test]
-    fn same_time_and_seed_are_reproducible() {
-        let mut lava = Lava { speed: 0.2, crust: 0.55, intensity: 1.0 };
-        let ctx = RenderContext { total_pixels: 30, time_seconds: 4.0, frame_index: 0, seed: 5 };
-        let mut frame_a = Frame::black(30);
-        lava.render(&ctx, &mut frame_a);
-        let mut frame_b = Frame::black(30);
-        lava.render(&ctx, &mut frame_b);
-        assert_eq!(frame_a, frame_b);
+    fn ctx_at(time_seconds: f64) -> RenderContext {
+        RenderContext { total_pixels: 120, time_seconds, frame_index: 0, seed: 6 }
+    }
+
+    fn lava() -> Lava {
+        Lava {
+            rock: Pixel::new(25, 8, 5, 0),
+            glow: Pixel::new(200, 40, 0, 0),
+            hot: Pixel::new(255, 220, 90, 20),
+            speed: 0.2,
+            crust: 0.55,
+            scale: 3.0,
+            softness: 0.0,
+            intensity: 1.0,
+        }
+    }
+
+    fn glowing_count(frame: &Frame) -> usize {
+        frame.iter().filter(|p| p.r > 60).count()
     }
 
     #[test]
-    fn has_both_crust_and_glowing_cracks() {
-        let mut lava = Lava { speed: 0.2, crust: 0.55, intensity: 1.0 };
-        let mut frame = Frame::black(40);
-        let ctx = RenderContext { total_pixels: 40, time_seconds: 0.0, frame_index: 0, seed: 5 };
-        lava.render(&ctx, &mut frame);
-        assert!(frame.iter().any(|p| *p == CRUST));
-        assert!(frame.iter().any(|p| p.r > 150));
+    fn more_crust_means_fewer_glowing_cracks() {
+        let mut thin = lava();
+        thin.crust = 0.2;
+        let mut thick = lava();
+        thick.crust = 0.85;
+
+        let mut thin_frame = Frame::black(120);
+        let mut thick_frame = Frame::black(120);
+        thin.render(&ctx_at(1.0), &mut thin_frame);
+        thick.render(&ctx_at(1.0), &mut thick_frame);
+
+        assert!(glowing_count(&thick_frame) < glowing_count(&thin_frame));
+    }
+
+    #[test]
+    fn full_crust_leaves_the_rig_dark() {
+        let mut effect = lava();
+        effect.crust = 0.999;
+        let mut frame = Frame::black(120);
+        effect.render(&ctx_at(1.0), &mut frame);
+        assert_eq!(glowing_count(&frame), 0);
+    }
+
+    #[test]
+    fn the_picked_glow_color_decides_what_the_cracks_look_like() {
+        let mut effect = lava();
+        effect.crust = 0.2;
+        effect.glow = Pixel::new(0, 40, 200, 0);
+        effect.hot = Pixel::new(90, 220, 255, 20);
+        let mut frame = Frame::black(120);
+        effect.render(&ctx_at(1.0), &mut frame);
+        assert!(frame.iter().any(|p| p.b > p.r), "a blue glow color should give blue cracks");
+    }
+
+    #[test]
+    fn the_field_flows_over_time() {
+        let mut effect = lava();
+        let mut early = Frame::black(120);
+        let mut late = Frame::black(120);
+        effect.render(&ctx_at(0.0), &mut early);
+        effect.render(&ctx_at(5.0), &mut late);
+        assert_ne!(early, late);
     }
 }

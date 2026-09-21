@@ -53,6 +53,73 @@ pub fn hsv_to_pixel(h: f32, s: f32, v: f32) -> Pixel {
 /// Multi-stop gradient lookup: `stops` are `(position, color)` pairs sorted by
 /// position, spanning [0.0, 1.0]. Shared by textured effects (fire, water,
 /// lava, ...) so each one doesn't reimplement its own gradient walk.
+/// A color's hue, saturation and value, each in [0.0, 1.0]. Grey and black
+/// have no meaningful hue, so they report 0.0 — callers that sweep between two
+/// colors should treat a zero saturation as "take the other one's hue".
+pub fn pixel_to_hsv(p: Pixel) -> (f32, f32, f32) {
+    let (r, g, b) = (p.r as f32 / 255.0, p.g as f32 / 255.0, p.b as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    if delta <= f32::EPSILON {
+        return (0.0, 0.0, max);
+    }
+
+    let sector = if max == r {
+        (g - b) / delta
+    } else if max == g {
+        (b - r) / delta + 2.0
+    } else {
+        (r - g) / delta + 4.0
+    };
+    ((sector / 6.0).rem_euclid(1.0), delta / max, max)
+}
+
+/// Rotates a color's hue, keeping its saturation and brightness.
+///
+/// Grey and black have no hue to rotate, so they pass through untouched, and
+/// the white channel is carried over as-is: it is a separate physical LED, not
+/// part of the RGB hue.
+pub fn shift_hue(p: Pixel, amount: f32) -> Pixel {
+    if amount == 0.0 {
+        return p;
+    }
+    let (hue, saturation, value) = pixel_to_hsv(p);
+    if saturation <= f32::EPSILON {
+        return p;
+    }
+    let shifted = hsv_to_pixel(hue + amount, saturation, value);
+    Pixel::new(shifted.r, shifted.g, shifted.b, p.w)
+}
+
+/// Blends two colors *around the color wheel* rather than straight through
+/// RGB space: green to violet travels via cyan and blue, the way a hue sweep
+/// does, instead of passing through the muddy grey that a direct RGB blend
+/// gives. This is what lets an effect be defined by two colors the operator
+/// picks instead of by an abstract hue offset.
+pub fn hue_sweep(a: Pixel, b: Pixel, t: f32) -> Pixel {
+    let t = t.clamp(0.0, 1.0);
+    let (a_hue, a_sat, a_val) = pixel_to_hsv(a);
+    let (b_hue, b_sat, b_val) = pixel_to_hsv(b);
+
+    // A greyscale endpoint has no hue of its own; borrowing the other end's
+    // keeps the sweep from lurching to red on its way in or out of white.
+    let a_hue = if a_sat <= f32::EPSILON { b_hue } else { a_hue };
+    let b_hue = if b_sat <= f32::EPSILON { a_hue } else { b_hue };
+
+    // Take the short way round, so adjacent colors never sweep the long arc.
+    let mut delta = b_hue - a_hue;
+    if delta > 0.5 {
+        delta -= 1.0;
+    } else if delta < -0.5 {
+        delta += 1.0;
+    }
+
+    let swept = hsv_to_pixel(a_hue + delta * t, a_sat + (b_sat - a_sat) * t, a_val + (b_val - a_val) * t);
+    let white = (a.w as f32 + (b.w as f32 - a.w as f32) * t).round().clamp(0.0, 255.0) as u8;
+    Pixel::new(swept.r, swept.g, swept.b, white)
+}
+
 pub fn palette(stops: &[(f32, Pixel)], t: f32) -> Pixel {
     let t = t.clamp(0.0, 1.0);
     for window in stops.windows(2) {

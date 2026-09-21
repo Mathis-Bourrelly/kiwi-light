@@ -1,6 +1,9 @@
 # Rust workspace build output
 /target/
 
+# Built executables copied out for distribution — build artifacts, not source
+/EXPORT/
+
 # Runtime-persisted show data (patch/rig/cues/presets) — not source, regenerated on first run
 /show.lighting
 

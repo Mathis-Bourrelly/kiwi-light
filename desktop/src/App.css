@@ -1,165 +1,463 @@
+/* A professional, editor-like chrome for production lighting control:
+   fixed dark theme, flat rectangular controls, distinct panels — modeled on
+   VS Code's own layout language (titlebar, toolbar, tab strip, sidebar,
+   settings-style rows) rather than a rounded consumer-app look. */
+
 :root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
+  --bg: #1e1e1e;
+  --bg-elevated: #252526;
+  --bg-panel: #2d2d30;
+  --bg-input: #3c3c3c;
+  --bg-hover: #2a2d2e;
+  --bg-active: #094771;
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
+  --border: #3c3c3c;
+  --border-soft: rgba(255, 255, 255, 0.06);
 
+  --fg: #cccccc;
+  --fg-muted: #9d9d9d;
+  --fg-faint: #6b6b6b;
+
+  --accent: #007acc;
+  --accent-strong: #0e639c;
+  --accent-strong-hover: #1177bb;
+
+  --danger: #f14c4c;
+  --danger-strong: #c3323b;
+  --warning: #cca700;
+  --success: #3fb950;
+
+  --radius: 3px;
+
+  color-scheme: dark;
+  font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg);
+  background-color: var(--bg);
   font-synthesis: none;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
 }
 
-.container {
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
   margin: 0;
-  padding: 2rem;
+}
+
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(121, 121, 121, 0.4);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(121, 121, 121, 0.6);
+}
+
+.app-shell {
+  height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- Titlebar ---------- */
+
+.titlebar {
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 14px;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--fg-muted);
+}
+
+.titlebar-logo {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.titlebar-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.status-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--radius);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--success);
+  flex-shrink: 0;
+}
+
+.status-chip.mode-simulation {
+  color: var(--fg-muted);
+}
+
+.status-chip.mode-armed {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.status-chip.mode-live {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* ---------- Toolbar (Master / Blackout) ---------- */
+
+.toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 1rem;
-  max-width: 1400px;
-  margin-inline: auto;
+  padding: 8px 14px;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
 }
 
-.layout {
+.toolbar-group {
   display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2.5rem;
-  width: 100%;
+  align-items: center;
+  gap: 10px;
 }
 
-.left-panel {
-  flex: 1 1 420px;
-  max-width: 500px;
+.toolbar-group label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-muted);
+}
+
+.toolbar-group input[type="range"] {
+  width: min(40vw, 260px);
+  accent-color: var(--accent);
+}
+
+.toolbar-value {
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 12px;
+  min-width: 36px;
+}
+
+/* ---------- Buttons & inputs ---------- */
+
+button {
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  color: var(--fg);
+  background-color: var(--bg-input);
+  cursor: pointer;
+  transition: background-color 0.1s, border-color 0.1s;
+  box-shadow: none;
+  outline: none;
+}
+
+button:hover {
+  background-color: #45494e;
+  border-color: #5a5a5a;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.active {
+  background-color: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #ffffff;
+}
+
+.btn-primary {
+  background-color: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-strong-hover);
+  border-color: var(--accent-strong-hover);
+}
+
+.btn-danger {
+  background-color: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.btn-danger:hover,
+.btn-danger.active {
+  background-color: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--fg);
+  background-color: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  outline: none;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+input[type="color"] {
+  padding: 2px;
+  cursor: pointer;
+}
+
+.preflight-errors {
+  margin: 4px 0 0;
+  padding-left: 1.1rem;
+  color: var(--danger);
+  font-size: 11px;
+}
+
+/* ---------- Workspace: sidebar + viewport ---------- */
+
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1rem;
+  background-color: var(--bg-elevated);
+  overflow: hidden;
 }
 
-.right-panel {
-  flex: 2 1 600px;
+/* A draggable splitter between the sidebar and the viewport (docs section
+   77-79: the sidebar hosts several dense panels, so its width needs to be
+   user-adjustable rather than fixed). Widened hit area via a transparent
+   halo so the visible 1px border is easier to grab. */
+.sidebar-resizer {
+  flex-shrink: 0;
+  width: 5px;
+  margin: 0 -2px;
+  background-color: var(--border);
+  cursor: col-resize;
+  position: relative;
+  z-index: 1;
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer:active {
+  background-color: var(--accent);
+}
+
+.tabstrip {
+  flex-shrink: 0;
+  display: flex;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--fg-muted);
+  padding: 9px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tab:last-child {
+  border-right: none;
+}
+
+.tab:hover {
+  background-color: rgba(255, 255, 255, 0.03);
+  color: var(--fg);
+}
+
+.tab.active {
+  background-color: var(--bg-elevated);
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+.tab-panel {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  position: sticky;
-  top: 1rem;
-}
-
-@media (max-width: 900px) {
-  .layout {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .right-panel {
-    position: static;
-  }
-}
-
-h1 {
-  text-align: center;
-  margin: 0;
+  gap: 18px;
 }
 
 section {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-section h2 {
-  margin: 0;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  opacity: 0.6;
-}
-
-.status-bar {
-  display: flex;
-  gap: 1.5rem;
-  font-family: ui-monospace, monospace;
-  font-size: 0.9rem;
-  opacity: 0.8;
-}
-
-.effect-picker {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  align-items: stretch;
   gap: 0.5rem;
 }
 
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.5em 1.1em;
-  font-size: 0.9em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  cursor: pointer;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-  outline: none;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-
-button.active {
-  border-color: #396cd8;
-  background-color: #396cd8;
-  color: #fff;
-}
-
-button.blackout {
-  border-color: #d83939;
+section h2 {
+  margin: 0 0 2px;
+  padding-bottom: 5px;
+  font-size: 10.5px;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-muted);
+  border-bottom: 1px solid var(--border);
 }
 
-button.blackout.active {
-  border-color: #d83939;
-  background-color: #d83939;
-}
-
-.preflight-errors {
+.hint {
   margin: 0;
-  padding-left: 1.2rem;
-  color: #d83939;
-  font-size: 0.85rem;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+.viewport {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background-color: var(--bg);
+}
+
+.viewport-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.viewport-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segmented button {
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.segmented button:last-child {
+  border-right: none;
+}
+
+.segmented button.active {
+  background-color: var(--accent-strong);
+  color: #ffffff;
+}
+
+.viewport-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 20px;
 }
 
 .rig {
   display: grid;
   gap: 3px;
-  background-color: #000;
+  background-color: #000000;
   padding: 12px;
-  border-radius: 12px;
-  max-width: 90vw;
+  border: 1px solid var(--border);
+  max-width: 90%;
 }
 
 .pixel {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 1px;
 }
 
 .simulator-3d {
   width: min(100%, 900px);
   height: min(70vh, 650px);
-  border-radius: 12px;
+  border: 1px solid var(--border);
   overflow: hidden;
 }
 
@@ -167,91 +465,112 @@ button.blackout.active {
   display: block;
 }
 
+/* ---------- Cue / preset lists ---------- */
+
 .cue-editor-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
   width: 100%;
+  border: 1px solid var(--border);
 }
 
 .cue-editor-list li {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.35rem 0.6rem;
-  background-color: rgba(127, 127, 127, 0.12);
-  border-radius: 8px;
+  padding: 6px 8px;
+  background-color: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.cue-editor-list li:last-child {
+  border-bottom: none;
+}
+
+.cue-editor-list li:hover {
+  background-color: var(--bg-hover);
 }
 
 .cue-editor-name {
   font-weight: 600;
   flex: 1;
+  font-size: 12.5px;
 }
 
 .cue-editor-meta {
-  font-size: 0.8rem;
-  opacity: 0.65;
-  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--fg-faint);
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+}
+
+/* ---------- Objects tab: outliner + properties (Blender-style) ---------- */
+
+.outliner-row {
+  cursor: pointer;
+}
+
+.outliner-row.selected {
+  background-color: var(--bg-active);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Caps the outliner at ~8 rows before it scrolls internally, so a rig with
+   many bars doesn't push the Properties panel below it out of view. */
+.outliner-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+/* Same idea for Properties: if more fields are added later than fit, this
+   scrolls on its own instead of growing the whole sidebar. */
+.object-properties-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+  width: 100%;
+}
+
+.object-properties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  width: 100%;
+}
+
+.object-property {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.object-property span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
 }
 
 .cue-form {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
   width: 100%;
+  padding: 10px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border);
 }
 
-.master-row {
+.effect-picker {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-family: ui-monospace, monospace;
-  font-size: 0.9rem;
-}
-
-.master-row input[type="range"] {
-  width: min(60vw, 300px);
-}
-
-.hint {
-  margin: 0;
-  font-size: 0.75rem;
-  opacity: 0.5;
-}
-
-.osc-address-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  font-size: 0.85rem;
-  width: 100%;
-}
-
-.osc-address-list code {
-  font-family: ui-monospace, monospace;
-  background-color: rgba(127, 127, 127, 0.15);
-  border-radius: 4px;
-  padding: 0.1rem 0.35rem;
-  margin-right: 0.4rem;
-}
-
-.osc-address-list span {
-  opacity: 0.6;
-  font-size: 0.8rem;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.4rem;
 }
 
 .effect-filter {
-  width: min(90vw, 300px);
-  border-radius: 8px;
-  border: 1px solid rgba(127, 127, 127, 0.4);
-  padding: 0.4rem 0.6rem;
-  font-size: 0.85rem;
+  width: 100%;
 }
 
 .cue-row-buttons {
@@ -260,74 +579,257 @@ button.blackout.active {
 }
 
 .cue-row-buttons button {
-  padding: 0.3em 0.6em;
-  font-size: 0.8em;
+  padding: 3px 7px;
+  font-size: 11px;
 }
 
-.tabs {
+.transition-row {
   display: flex;
-  gap: 0.4rem;
-  border-bottom: 1px solid rgba(127, 127, 127, 0.3);
-  padding-bottom: 0.5rem;
+  align-items: center;
+  gap: 0.6rem;
   width: 100%;
-  justify-content: center;
 }
 
-.tabs button {
-  background: transparent;
-  box-shadow: none;
-  border: 1px solid transparent;
-  opacity: 0.6;
+.transition-row label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+  flex-shrink: 0;
 }
 
-.tabs button.active {
-  opacity: 1;
-  border-color: #396cd8;
-  background-color: transparent;
-  color: inherit;
+.transition-row .number-field {
+  flex: 1;
+  flex-direction: row;
 }
 
-.tab-panel {
+details {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+}
+
+details summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  user-select: none;
+}
+
+details summary:hover {
+  color: var(--fg);
+}
+
+details[open] summary {
+  margin-bottom: 6px;
+}
+
+.cue-params {
+  width: 100%;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 12px;
+  background-color: var(--bg);
+  color: #d4d4d4;
+  resize: vertical;
+}
+
+/* ---------- OSC reference list ---------- */
+
+.osc-address-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1rem;
+  gap: 0.3rem;
+  font-size: 11.5px;
   width: 100%;
 }
+
+.osc-address-list code {
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  background-color: var(--bg-input);
+  border-radius: 2px;
+  padding: 0.1rem 0.35rem;
+  margin-right: 0.4rem;
+}
+
+.osc-address-list span {
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.1rem;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--fg-muted);
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  padding: 6px 9px;
+}
+
+/* ---------- Effect picker & category groups ---------- */
+
+.effect-select-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.effect-select {
+  width: 100%;
+}
+
+.effect-description {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  line-height: 1.4;
+  background-color: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid var(--accent);
+}
+
+.category-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: 100%;
+}
+
+.category-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: stretch;
+}
+
+.category-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-faint);
+}
+
+/* ---------- Params form (settings-row style) ---------- */
 
 .params-form {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
   width: 100%;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* The form reacts to the width of whatever holds it — the workbench dock is
+   resizable and a nested layer is narrower still — so it is a query container
+   rather than relying on the window being wide. */
+.params-form {
+  container-type: inline-size;
 }
 
 .params-field {
+  display: grid;
+  grid-template-columns: 130px 1fr auto;
+  align-items: start;
+  gap: 0.7rem;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.params-label-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-top: 0.2rem;
+}
+
+.params-label-block label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.params-unit {
+  font-weight: 400;
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+
+.params-description {
+  margin: 0;
+  font-size: 11px;
+  color: var(--fg-muted);
+  line-height: 1.3;
+}
+
+.params-control {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  min-width: 0;
 }
 
-.params-field label {
-  width: 90px;
-  flex-shrink: 0;
-  font-size: 0.8rem;
-  opacity: 0.7;
-  font-family: ui-monospace, monospace;
-}
-
-.params-field select,
-.params-field input[type="text"],
-.params-field input:not([type]) {
+.params-control select,
+.params-control input[type="text"],
+.params-control input:not([type]) {
   flex: 1;
+}
+
+.params-reset {
+  padding: 0.2em 0.5em;
+  font-size: 0.85em;
+  color: var(--fg-faint);
+  background: transparent;
+  border-color: transparent;
+  align-self: start;
+}
+
+.params-reset:hover {
+  color: var(--fg);
+  border-color: var(--border);
+  background-color: var(--bg-input);
 }
 
 .color-field,
 .number-field {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 0.4rem;
   flex: 1;
+}
+
+.color-field > input[type="color"] {
+  width: 100%;
+  height: 30px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.number-field {
+  flex-direction: row;
+  align-items: center;
 }
 
 .color-field input[type="range"],
@@ -336,32 +838,1022 @@ button.blackout.active {
 }
 
 .number-field input[type="number"] {
-  width: 70px;
+  width: 68px;
 }
 
 .params-value {
-  font-size: 0.75rem;
-  opacity: 0.6;
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+}
+
+@media (max-width: 900px) {
+  .workspace {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-resizer {
+    display: none;
+  }
+}
+
+/* Narrow: the label column would squeeze every control to a stub, so the label
+   keeps the line (with its reset) and the control takes the full width below. */
+@container (max-width: 400px) {
+  .params-field {
+    grid-template-columns: 1fr auto;
+    gap: 0.35rem;
+  }
+
+  .params-field > .params-control {
+    grid-column: 1 / -1;
+  }
+
+  .params-reset {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .layer-head {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .layer-head > select:nth-of-type(2),
+  .layer-head > .cue-row-buttons {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .params-field {
+    grid-template-columns: 1fr;
+  }
+
+  .params-reset {
+    justify-self: end;
+  }
+}
+
+/* ---------- Titlebar icon buttons ---------- */
+
+.icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--fg-muted);
+  padding: 3px 7px;
+  font-size: 13px;
+  line-height: 1;
+  border-radius: var(--radius);
+}
+
+.icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+/* ---------- Settings modal ---------- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  outline: none;
+}
+
+/* The 2D arrangement editor needs room for a to-scale drawing of the rig. */
+.modal-wide {
+  width: min(1000px, 95vw);
+  max-height: 90vh;
+}
+
+.modal-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--fg-muted);
+}
+
+.modal-close {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  padding: 2px 6px;
+  font-size: 13px;
+}
+
+.modal-close:hover {
+  color: var(--fg);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-body h3 {
+  margin: 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-muted);
+}
+
+.keymap-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-soft);
+}
+
+.keymap-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.keymap-toggle {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.keymap-row-disabled {
+  opacity: 0.45;
+}
+
+.keymap-label-block {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.keymap-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.keymap-description {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.keymap-control {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.keybind-btn {
+  min-width: 96px;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  text-align: center;
+}
+
+.keybind-btn.listening {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* A non-interactive stand-in for keybind-btn, for the two fixed shortcuts
+   (1-9, A/E) that have an enable toggle but nothing to rebind. */
+.keybind-fixed {
+  display: inline-block;
+  min-width: 96px;
+  padding: 5px 11px;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 12px;
+  text-align: center;
+  color: var(--fg-muted);
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* --- 2D rig view: the live pixel grid, arranged in space ------------- */
+
+/* The grid is drawn at its natural size so pixels keep the zoom's dimensions;
+   the stage scrolls when the rig outgrows it rather than shrinking the LEDs. */
+.rig2d-scroll {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background-color: #0d0d0f;
+  border: 1px solid var(--border);
+  /* Grid + auto margins centers the canvas while it fits and still lets the
+     top/left be scrolled to once it doesn't — flex centering traps them. */
+  display: grid;
+}
+
+.rig2d {
+  flex: none;
+  margin: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.zoom-slider {
+  width: 90px;
+}
+
+
+.rig2d-floor {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+
+.rig2d-column-label {
+  fill: var(--fg-faint);
+  letter-spacing: 0.04em;
+}
+
+.rig2d-bar {
+  cursor: grab;
+}
+
+.rig2d-bar.dragging {
+  cursor: grabbing;
+}
+
+/* The housing behind the pixels doubles as the selection highlight. */
+.rig2d-housing {
+  fill: #18181c;
+  stroke: #2f2f35;
+  stroke-width: 1;
+}
+
+.rig2d-bar:hover .rig2d-housing {
+  stroke: #4d9fd6;
+}
+
+.rig2d-bar.selected .rig2d-housing {
+  stroke: #9fd8ff;
+  stroke-width: 2;
+}
+
+.rig2d-bar.dragging .rig2d-housing {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+
+.rig2d-bar-label {
+  fill: var(--fg-faint);
+  pointer-events: none;
+}
+
+.inline-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.outliner-row {
+  position: relative;
+}
+
+.outliner-remove {
+  background: transparent;
+  border: none;
+  color: var(--fg-faint);
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0;
+}
+
+.outliner-row:hover .outliner-remove {
+  opacity: 1;
+}
+
+.outliner-remove:hover {
+  color: var(--danger);
+  background-color: rgba(241, 76, 76, 0.12);
+}
+
+.outliner-actions {
+  display: flex;
+  gap: 6px;
+}
+
+
+/* --- Grid view: the whole rig flattened into one matrix ---------------- */
+
+.riggrid-scroll {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background-color: #0d0d0f;
+  border: 1px solid var(--border);
+  display: grid;
+}
+
+.riggrid {
+  margin: auto;
+  user-select: none;
+}
+
+.riggrid-label {
+  fill: var(--fg-muted);
+}
+
+
+.riggrid-bar {
+  cursor: pointer;
+}
+
+.riggrid-bar-outline {
+  fill: none;
+  stroke: #9fd8ff;
+  stroke-width: 2;
+}
+
+/* Boolean effect parameters: a plain checkbox with its state spelled out, so
+   a toggle reads the same way as the sliders it sits between. */
+.params-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #c8cdd6;
+  cursor: pointer;
+}
+
+.params-toggle input {
+  accent-color: #4aa3ff;
+  cursor: pointer;
+}
+
+/* Preset rows open their editor: the whole name area is the target, not a
+   separate "Edit" button, so a preset behaves like something you click on. */
+.cue-editor-open {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cue-editor-open:hover .cue-editor-name {
+  color: #ffffff;
+}
+
+.cue-editor-list li.selected {
+  background-color: var(--bg-hover);
+  box-shadow: inset 2px 0 0 #4aa3ff;
+}
+
+/* The editor sits below the lists rather than inside them, so switching from
+   one look to another does not reflow the row you just clicked. */
+.preset-editor h2 {
+  display: flex;
+  align-items: center;
+}
+
+/* An unsaved edit is live on the rig but not stored — the dot is the only
+   thing telling the operator that closing now loses it. */
+.preset-dirty {
+  color: #ffb648;
+  font-size: 14px;
+}
+
+.preset-saved {
+  color: #5ec87a;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/* ---------- Effect thumbnails ----------
+   A looping miniature of the effect itself, rendered offscreen by the engine.
+   The buttons are sized around the strip, so the wall reads as a set of looks
+   rather than a list of words. */
+
+.effect-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 0.4rem;
+}
+
+.effect-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 4px 5px;
+}
+
+.effect-tile-name {
+  font-size: 11px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cue-params {
-  font-family: ui-monospace, monospace;
-  font-size: 0.85rem;
-  border-radius: 8px;
-  border: 1px solid rgba(127, 127, 127, 0.4);
-  padding: 0.5rem;
-  resize: vertical;
+.effect-thumb {
+  display: block;
+  width: 100%;
+  height: 36px;
+  border-radius: 3px;
+  /* Black backing, so an effect that leaves pixels dark looks switched off
+     rather than transparent. */
+  background-color: #000000;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
+/* On a preset row the strip is an inline badge next to the name. */
+.cue-editor-open .effect-thumb {
+  width: 62px;
+  height: 24px;
+  flex: none;
+}
 
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
+/* ---------- Sequences (Shows tab) ---------- */
+
+/* What is playing right now, pinned above the list — including a sequence
+   somebody else started from OBS. */
+.sequence-now {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  margin-bottom: 0.6rem;
+  border: 1px solid var(--accent-strong);
+  border-radius: var(--radius);
+  background-color: rgba(74, 163, 255, 0.08);
+}
+
+.sequence-now-name {
+  font-weight: 600;
+}
+
+.sequence-now-step {
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+.sequence-progress {
+  flex: 1;
+  min-width: 80px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--bg-input);
+  overflow: hidden;
+}
+
+.sequence-progress-fill {
+  height: 100%;
+  background-color: var(--accent-strong);
+  /* Follows the 250 ms status poll rather than jumping between readings. */
+  transition: width 0.25s linear;
+}
+
+.step-list {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.step-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 3px 4px;
+  border-radius: var(--radius);
+}
+
+.step-list li.selected {
+  background-color: var(--bg-hover);
+  box-shadow: inset 2px 0 0 #4aa3ff;
+}
+
+.step-open {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.step-number {
+  flex: none;
+  width: 18px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--fg-faint);
+  text-align: right;
+}
+
+.step-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.step-open .effect-thumb {
+  width: 62px;
+  height: 24px;
+  flex: none;
+}
+
+/* The selected step's own settings, set apart from the list above it. */
+.step-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg-panel);
+}
+
+.step-detail h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-faint);
+}
+
+/* OSC link state: green while the port is open, red when something else has
+   it — the case that used to fail silently. */
+.osc-live {
+  color: #4ec9b0;
+}
+
+.osc-down {
+  color: #f48771;
+}
+
+.binding-arrow {
+  color: var(--fg-faint);
+  flex: none;
+}
+
+/* ---------- Layer stack ----------
+   A layer is a whole effect, so a row has to carry an effect picker, how it
+   mixes in, and its own settings — wider than a normal parameter field. */
+
+.layers-field {
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem 0.7rem;
+}
+
+.layers-field > .params-control {
+  grid-column: 1 / -1;
+}
+
+.layers-field > .params-reset {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* A layer holds a whole effect form inside an already narrow row: give it the
+   room by dropping the label column outright. */
+.layer-row .params-field {
+  grid-template-columns: 1fr auto;
+  gap: 0.3rem;
+  padding: 8px 2px;
+}
+
+.layer-row .params-field > .params-control {
+  grid-column: 1 / -1;
+}
+
+.layer-row .params-reset {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.layer-row details > .params-form {
+  padding-left: 0.4rem;
+  border-left: 2px solid var(--border-soft);
+}
+
+.layer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.layer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg-panel);
+}
+
+.layer-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.layer-head select {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.layer-number {
+  flex: none;
+  width: 16px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--fg-faint);
+}
+
+.layer-head .effect-thumb {
+  width: 54px;
+  height: 22px;
+  flex: none;
+}
+
+.layer-opacity {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.layer-opacity label {
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+.layer-opacity input[type="range"] {
+  flex: 1;
+}
+
+/* ---------- Collapsible panels ----------
+   A tab is a column of tools, and the column has outgrown the screen: the
+   effect wall, the presets and the editor all at once. Folding a section keeps
+   the one being worked in reachable without scrolling past the others. */
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  /* The header is a click target, so a double-click must not select its text. */
+  user-select: none;
+}
+
+.panel-header:hover {
+  color: var(--fg);
+}
+
+.panel-caret {
+  font-size: 9px;
+  color: var(--fg-faint);
+}
+
+.panel-title {
+  flex: 1;
+}
+
+/* Count, unsaved dot or save notice — the state worth seeing while folded. */
+.panel-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg-faint);
+}
+
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+/* A folded panel is one line, not a gap in the column. */
+.panel-closed {
+  gap: 0;
+}
+
+.panel-closed .panel-header {
+  margin-bottom: 0;
+}
+
+/* The two lists that grow without limit get their own scroll instead of
+   pushing everything below them off the screen. */
+.category-groups {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.panel-body > .cue-editor-list {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+/* ---------- Workbench ----------
+   Docked beside the rig rather than inside a tab: a look being built has to
+   survive going off to look at something else. Browsing borrows the rig; the
+   draft stays here. */
+
+.workbench {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.workbench-resizer {
+  flex-shrink: 0;
+  width: 5px;
+  margin: 0 -2px;
+  background-color: var(--border);
+  cursor: col-resize;
+  position: relative;
+  z-index: 1;
+}
+
+.workbench-resizer:hover,
+.workbench-resizer:active {
+  background-color: var(--accent);
+}
+
+.workbench-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 8px 10px;
+  background-color: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.workbench-title {
+  flex: 1;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-muted);
+}
+
+.workbench-collapse {
+  padding: 1px 7px;
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.workbench-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* What is on the bench right now, pinned at the top of it. */
+.workbench-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.workbench-heading .effect-thumb {
+  width: 62px;
+  height: 26px;
+  flex: none;
+}
+
+.workbench-heading-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.workbench-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Folded away, it leaves a tab against the right edge to bring it back. */
+.workbench-reopen {
+  flex-shrink: 0;
+  align-self: stretch;
+  padding: 0 4px;
+  border-radius: 0;
+  border-top: none;
+  border-right: none;
+  border-bottom: none;
+  writing-mode: vertical-rl;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The ＋ that takes an effect to the workbench, tucked in the tile's corner. */
+.effect-tile-wrap {
+  position: relative;
+  display: flex;
+}
+
+.effect-tile-wrap .effect-tile {
+  flex: 1;
+  min-width: 0;
+}
+
+.tile-to-workbench {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0;
+  background-color: rgba(20, 20, 22, 0.85);
+}
+
+.effect-tile-wrap:hover .tile-to-workbench,
+.tile-to-workbench:focus-visible {
+  opacity: 1;
+}
+
+/* With the workbench docked, the viewport is narrower and this toolbar has to
+   give way gracefully: the keyboard hint is the one thing here that can be cut
+   short, so it truncates while the controls keep their size. */
+.viewport-toolbar {
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.viewport-toolbar .segmented {
+  flex-shrink: 0;
+}
+
+.viewport-toolbar-right {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.viewport-toolbar-right > .hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Import / export ----------
+   Three lists of things to tick, in a panel that is mostly reading: the rows
+   are compact so a show's worth of cues does not push the buttons off screen. */
+
+.export-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.export-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.export-list {
+  /* Long enough to work in, short enough that all three groups and the
+     buttons stay on one screen. */
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.export-list li {
+  padding: 3px 8px;
+}
+
+.export-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.export-row input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
+
+.error-text {
+  color: #e06c6c;
+}
+
+/* ---------- Build version ----------
+   Quiet in the titlebar, spelled out in Settings: the number is a glance, the
+   date and commit are what you read out to someone on the phone. */
+
+.titlebar-version {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--fg-faint);
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: default;
+}
+
+.about-build {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 0.35rem 0.8rem;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.about-value {
+  color: var(--fg);
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 11px;
 }

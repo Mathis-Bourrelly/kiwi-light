@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { paramsTemplateFor } from "./effectDefaults";
+import { defaultParamsFor, effectLabel } from "./effectDefaults";
+import EffectPicker from "./EffectPicker";
+import Panel from "./Panel";
+import ParamsForm from "./ParamsForm";
+import { useLivePreview } from "./livePreview";
 
-type EffectSpec = { effect: string; params: unknown };
+type EffectSpec = { effect: string; params: Record<string, unknown> };
 type Transition = { type: "cut" } | { type: "fade"; duration_seconds: number };
 type CueDetail = { name: string; effect: EffectSpec; transition: Transition };
 
@@ -14,24 +18,25 @@ interface Props {
 type FormState = {
   name: string;
   effect: string;
-  paramsJson: string;
+  params: Record<string, unknown>;
   transitionType: "cut" | "fade";
   durationSeconds: number;
 };
 
-const emptyForm: FormState = {
-  name: "",
-  effect: "solid",
-  paramsJson: paramsTemplateFor("solid"),
-  transitionType: "cut",
-  durationSeconds: 0.5,
-};
+function emptyForm(): FormState {
+  return { name: "", effect: "solid", params: defaultParamsFor("solid"), transitionType: "cut", durationSeconds: 0.5 };
+}
 
 export default function CueEditor({ effects, onChanged }: Props) {
   const [cues, setCues] = useState<CueDetail[]>([]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [form, setForm] = useState<FormState>(emptyForm);
+  const [form, setForm] = useState<FormState>(emptyForm());
+  const [codeText, setCodeText] = useState("{}");
   const [error, setError] = useState<string | null>(null);
+
+  // Edits land on the rig as they are made. Without this the only way to see a
+  // change was to click Preview after every single one.
+  const preview = useLivePreview();
 
   async function refresh() {
     const detailed = await invoke<CueDetail[]>("get_cues_detailed");
@@ -42,23 +47,35 @@ export default function CueEditor({ effects, onChanged }: Props) {
     refresh();
   }, []);
 
+  function setParams(params: Record<string, unknown>) {
+    setForm((f) => ({ ...f, params }));
+    setCodeText(JSON.stringify(params, null, 2));
+    preview.schedule(form.effect, params);
+  }
+
   function openNew() {
-    setForm(emptyForm);
+    const next = emptyForm();
+    setForm(next);
+    setCodeText(JSON.stringify(next.params, null, 2));
     setError(null);
     setEditingIndex(-1);
+    preview.now(next.effect, next.params);
   }
 
   function openEdit(index: number) {
     const cue = cues[index];
+    const params = (cue.effect.params as Record<string, unknown>) ?? {};
     setForm({
       name: cue.name,
       effect: cue.effect.effect,
-      paramsJson: JSON.stringify(cue.effect.params ?? {}, null, 2),
+      params,
       transitionType: cue.transition.type,
       durationSeconds: cue.transition.type === "fade" ? cue.transition.duration_seconds : 0.5,
     });
+    setCodeText(JSON.stringify(params, null, 2));
     setError(null);
     setEditingIndex(index);
+    preview.now(cue.effect.effect, params);
   }
 
   function closeForm() {
@@ -67,22 +84,28 @@ export default function CueEditor({ effects, onChanged }: Props) {
   }
 
   function changeEffect(effect: string) {
-    setForm({ ...form, effect, paramsJson: paramsTemplateFor(effect) });
+    const params = defaultParamsFor(effect);
+    setForm((f) => ({ ...f, effect, params }));
+    setCodeText(JSON.stringify(params, null, 2));
+    preview.now(effect, params);
+  }
+
+  function applyCode() {
+    try {
+      const parsed = JSON.parse(codeText);
+      setForm((f) => ({ ...f, params: parsed }));
+      setError(null);
+      preview.schedule(form.effect, parsed);
+    } catch {
+      setError("Params must be valid JSON");
+    }
   }
 
   async function save() {
-    let params: unknown;
-    try {
-      params = form.paramsJson.trim() === "" ? {} : JSON.parse(form.paramsJson);
-    } catch {
-      setError("Params must be valid JSON");
-      return;
-    }
-
     const payload = {
       name: form.name.trim() || "Untitled",
       effect: form.effect,
-      params,
+      params: form.params,
       transitionType: form.transitionType,
       durationSeconds: form.transitionType === "fade" ? form.durationSeconds : null,
     };
@@ -127,14 +150,13 @@ export default function CueEditor({ effects, onChanged }: Props) {
   }
 
   return (
-    <section>
-      <h2>Cue Editor</h2>
+    <Panel id="cues.editor" title="Cue Editor" badge={`${cues.length}`}>
       <ul className="cue-editor-list">
         {cues.map((cue, index) => (
           <li key={index}>
             <span className="cue-editor-name">{cue.name}</span>
             <span className="cue-editor-meta">
-              {cue.effect.effect} · {cue.transition.type}
+              {effectLabel(cue.effect.effect)} · {cue.transition.type}
             </span>
             <div className="cue-row-buttons">
               <button onClick={() => move(index, -1)} disabled={index === 0} title="Move up">
@@ -159,39 +181,40 @@ export default function CueEditor({ effects, onChanged }: Props) {
         <div className="cue-form">
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} placeholder="Cue name" />
 
-          <select value={form.effect} onChange={(e) => changeEffect(e.currentTarget.value)}>
-            {effects.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <EffectPicker effects={effects} value={form.effect} onChange={changeEffect} />
 
-          <select
-            value={form.transitionType}
-            onChange={(e) => setForm({ ...form, transitionType: e.currentTarget.value as "cut" | "fade" })}
-          >
-            <option value="cut">cut</option>
-            <option value="fade">fade</option>
-          </select>
+          <div className="transition-row">
+            <label>Transition</label>
+            <select
+              value={form.transitionType}
+              onChange={(e) => setForm({ ...form, transitionType: e.currentTarget.value as "cut" | "fade" })}
+            >
+              <option value="cut">Cut (instant)</option>
+              <option value="fade">Fade</option>
+            </select>
 
-          {form.transitionType === "fade" && (
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              value={form.durationSeconds}
-              onChange={(e) => setForm({ ...form, durationSeconds: Number(e.currentTarget.value) })}
-            />
-          )}
+            {form.transitionType === "fade" && (
+              <div className="number-field">
+                <input
+                  type="range"
+                  min={0}
+                  max={10}
+                  step={0.1}
+                  value={form.durationSeconds}
+                  onChange={(e) => setForm({ ...form, durationSeconds: Number(e.currentTarget.value) })}
+                />
+                <span className="params-value">{form.durationSeconds.toFixed(1)}s</span>
+              </div>
+            )}
+          </div>
 
-          <textarea
-            className="cue-params"
-            value={form.paramsJson}
-            onChange={(e) => setForm({ ...form, paramsJson: e.currentTarget.value })}
-            rows={6}
-            placeholder='{"color": {"r": 255, "g": 0, "b": 0, "w": 0}}'
-          />
+          <ParamsForm effect={form.effect} params={form.params} onChange={setParams} />
+
+          <details>
+            <summary>Advanced: raw JSON</summary>
+            <textarea className="cue-params" value={codeText} onChange={(e) => setCodeText(e.currentTarget.value)} rows={6} />
+            <button onClick={applyCode}>Apply JSON</button>
+          </details>
 
           {error && <p className="preflight-errors">{error}</p>}
 
@@ -201,6 +224,6 @@ export default function CueEditor({ effects, onChanged }: Props) {
           </div>
         </div>
       )}
-    </section>
+    </Panel>
   );
 }

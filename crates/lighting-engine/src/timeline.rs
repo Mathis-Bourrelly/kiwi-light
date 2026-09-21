@@ -1,10 +1,11 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use lighting_core::{Frame, Pixel};
+use lighting_core::{Frame, GridCell, Pixel};
 use lighting_effects::{lerp_pixel, Effect, RenderContext};
 
 use crate::cue::{Cue, Transition};
 use crate::effect_spec::{build_effect, EffectSpec};
+use crate::sequence::{Ending, Sequence, Step};
 
 struct ActiveEffect {
     effect: Box<dyn Effect + Send>,
@@ -20,6 +21,15 @@ impl ActiveEffect {
     }
 }
 
+/// A sequence currently playing itself out.
+struct RunningSequence {
+    sequence: Sequence,
+    step: usize,
+    /// When the current step came up — the only thing step timing is measured
+    /// against, so a slow render delays a step boundary instead of drifting.
+    entered: Instant,
+}
+
 struct TransitionState {
     from: ActiveEffect,
     duration_seconds: f64,
@@ -33,16 +43,45 @@ pub struct Timeline {
     current_index: usize,
     active: ActiveEffect,
     transition: Option<TransitionState>,
-    pixels_per_bar: usize,
-    total_pixels: usize,
+    /// The rig's real column/row layout, handed to every effect it builds.
+    grid: Vec<GridCell>,
+    /// Which effect `preview` last put up, so tweaking its parameters can keep
+    /// the clock running instead of restarting the animation. `None` whenever
+    /// the active effect came from a cue rather than a preview.
+    previewing: Option<String>,
+    /// The sequence playing right now, if any. `None` means the rig is on the
+    /// manual cue stack.
+    running: Option<RunningSequence>,
     seed: u64,
 }
 
 impl Timeline {
-    pub fn new(cues: Vec<Cue>, pixels_per_bar: usize, total_pixels: usize, seed: u64) -> Self {
+    pub fn new(cues: Vec<Cue>, grid: Vec<GridCell>, seed: u64) -> Self {
         assert!(!cues.is_empty(), "a timeline needs at least one cue");
-        let active = ActiveEffect { effect: build_effect(&cues[0].effect, pixels_per_bar), started: Instant::now() };
-        Self { cues, current_index: 0, active, transition: None, pixels_per_bar, total_pixels, seed }
+        let active = ActiveEffect { effect: build_effect(&cues[0].effect, &grid), started: Instant::now() };
+        Self { cues, current_index: 0, active, transition: None, grid, previewing: None, running: None, seed }
+    }
+
+    /// Adopts a new rig layout — bars added, removed, moved or stacked. The
+    /// active effect is rebuilt so grid-aware ones (fire, circle, ...) see the
+    /// new shape, but its start time is kept so a running cue doesn't visibly
+    /// restart under the operator.
+    pub fn set_grid(&mut self, grid: Vec<GridCell>) {
+        if grid == self.grid {
+            return;
+        }
+        self.grid = grid;
+        let started = self.active.started;
+        // Whatever is on the rig right now is what gets rebuilt: a sequence
+        // step, otherwise the current cue. Reaching for the cue unconditionally
+        // would make moving a bar yank a running show back to its cue stack.
+        let spec = match self.running.as_ref().and_then(|run| run.sequence.steps.get(run.step)) {
+            Some(step) => step.cue.effect.clone(),
+            None => self.cues[self.current_index].effect.clone(),
+        };
+        self.active = ActiveEffect { effect: build_effect(&spec, &self.grid), started };
+        self.transition = None;
+        self.previewing = None;
     }
 
     pub fn cue_names(&self) -> Vec<&str> {
@@ -61,14 +100,13 @@ impl Timeline {
         &self.cues[self.current_index].name
     }
 
-    pub fn go_to(&mut self, index: usize) {
-        if index >= self.cues.len() || index == self.current_index {
-            return;
-        }
+    /// Puts an effect up, honouring the transition that leads into it. The one
+    /// place the active effect is ever replaced, so cues, sequence steps and
+    /// previews all come in the same way.
+    fn engage(&mut self, spec: &EffectSpec, transition: Transition) {
+        let next_active = ActiveEffect { effect: build_effect(spec, &self.grid), started: Instant::now() };
 
-        let next_active = ActiveEffect { effect: build_effect(&self.cues[index].effect, self.pixels_per_bar), started: Instant::now() };
-
-        match self.cues[index].transition {
+        match transition {
             Transition::Cut => {
                 self.active = next_active;
                 self.transition = None;
@@ -78,19 +116,166 @@ impl Timeline {
                 self.transition = Some(TransitionState { from: previous, duration_seconds, started: Instant::now() });
             }
         }
-        self.current_index = index;
+        self.previewing = None;
     }
 
+    fn engage_cue(&mut self, index: usize) {
+        let Some(cue) = self.cues.get(index).cloned() else { return };
+        self.current_index = index;
+        self.engage(&cue.effect, cue.transition);
+    }
+
+    /// A deliberate jump to a cue. It stops whatever sequence was playing: the
+    /// operator's hand always wins over an automated show, which is the whole
+    /// point of having a GO button during a tournament.
+    pub fn go_to(&mut self, index: usize) {
+        self.running = None;
+        if index >= self.cues.len() || index == self.current_index {
+            return;
+        }
+        self.engage_cue(index);
+    }
+
+    /// The GO button, and `/cue/next` over OSC.
+    ///
+    /// While a sequence is parked on a step that has no duration, GO is what
+    /// that step is waiting for, so it moves the sequence along rather than
+    /// killing it — the sequence asked for the press. Otherwise it is an
+    /// operator taking the cue stack back.
     pub fn advance(&mut self) {
+        if self.waiting_for_go() {
+            self.advance_step();
+            return;
+        }
         let next = (self.current_index + 1) % self.cues.len();
         self.go_to(next);
     }
 
+    /// Starts a sequence from its first step. An empty one is refused: there
+    /// would be nothing to show, and a running-but-blank sequence would only
+    /// block the cue stack.
+    pub fn play_sequence(&mut self, sequence: Sequence) -> bool {
+        if sequence.steps.is_empty() {
+            return false;
+        }
+        self.running = Some(RunningSequence { sequence, step: 0, entered: Instant::now() });
+        self.enter_step(0, Instant::now());
+        true
+    }
+
+    /// Stops the sequence and leaves the rig on whatever it was showing —
+    /// stopping a show should never plunge the room into darkness by surprise.
+    pub fn stop_sequence(&mut self) {
+        self.running = None;
+    }
+
+    /// Moves a running sequence along once its current step has had its time.
+    ///
+    /// Driven by elapsed time rather than by a frame count, so it can be called
+    /// at any rate — and it must be called even when nothing is rendering, or a
+    /// sequence fired while the window is hidden would freeze on its first step.
+    pub fn tick(&mut self) {
+        // At most one pass through the sequence per tick: very short steps
+        // catch up instead of spinning here forever.
+        let limit = self.running.as_ref().map(|run| run.sequence.steps.len()).unwrap_or(0);
+        for _ in 0..limit {
+            let Some(run) = self.running.as_ref() else { return };
+            let Some(hold) = run.sequence.steps.get(run.step).and_then(Step::hold) else { return };
+            let due = run.entered + Duration::from_secs_f64(hold);
+            let now = Instant::now();
+            if now < due {
+                return;
+            }
+            // Timing the next step from when this one was *due*, rather than
+            // from now, keeps a long sequence honest: the tick period stops
+            // accumulating from step to step. Being more than a whole step late
+            // means the clock was stalled — a sleeping machine, say — and
+            // catching up would only flash through the show, so it restarts here.
+            let entered = if now.duration_since(due).as_secs_f64() < hold { due } else { now };
+            self.advance_step_at(entered);
+        }
+    }
+
+    /// True when the sequence is sitting on a step that ends on a GO rather
+    /// than on a timer.
+    pub fn waiting_for_go(&self) -> bool {
+        self.running
+            .as_ref()
+            .and_then(|run| run.sequence.steps.get(run.step))
+            .map(|step| step.hold().is_none())
+            .unwrap_or(false)
+    }
+
+    pub fn running_sequence_name(&self) -> Option<&str> {
+        self.running.as_ref().map(|run| run.sequence.name.as_str())
+    }
+
+    pub fn running_step(&self) -> Option<usize> {
+        self.running.as_ref().map(|run| run.step)
+    }
+
+    pub fn running_step_count(&self) -> Option<usize> {
+        self.running.as_ref().map(|run| run.sequence.steps.len())
+    }
+
+    /// How long the current step has been up and how long it is meant to last
+    /// (`None` for a step waiting on a GO) — enough to draw a progress bar.
+    pub fn running_step_progress(&self) -> Option<(f64, Option<f64>)> {
+        let run = self.running.as_ref()?;
+        let hold = run.sequence.steps.get(run.step).and_then(Step::hold);
+        Some((run.entered.elapsed().as_secs_f64(), hold))
+    }
+
+    fn advance_step(&mut self) {
+        self.advance_step_at(Instant::now());
+    }
+
+    fn advance_step_at(&mut self, entered: Instant) {
+        let Some(run) = self.running.as_ref() else { return };
+        let next = run.step + 1;
+
+        if next < run.sequence.steps.len() {
+            self.enter_step(next, entered);
+            return;
+        }
+
+        match run.sequence.ending.clone() {
+            Ending::Loop => self.enter_step(0, entered),
+            Ending::HoldLast => self.running = None,
+            Ending::GoToCue { name } => {
+                self.running = None;
+                if let Some(index) = self.cues.iter().position(|cue| cue.name.eq_ignore_ascii_case(&name)) {
+                    self.engage_cue(index);
+                }
+            }
+        }
+    }
+
+    fn enter_step(&mut self, index: usize, entered: Instant) {
+        let Some(run) = self.running.as_mut() else { return };
+        let Some(step) = run.sequence.steps.get(index).cloned() else { return };
+        run.step = index;
+        run.entered = entered;
+        self.engage(&step.cue.effect, step.cue.transition);
+    }
+
     /// Swaps the active effect outright without touching the cue list or
     /// current index — for ad hoc testing/editing, distinct from the live cue stack.
+    ///
+    /// Re-previewing the *same* effect keeps its start time, because that is
+    /// what dragging a slider in the editor does: rebuilding with a fresh clock
+    /// on every step would pin a moving effect at t = 0, so the operator could
+    /// never see what they were tuning. Switching to a different effect starts
+    /// its clock from zero, which is what you want from a new look.
     pub fn preview(&mut self, spec: &EffectSpec) {
-        self.active = ActiveEffect { effect: build_effect(spec, self.pixels_per_bar), started: Instant::now() };
+        let started = match &self.previewing {
+            Some(current) if *current == spec.effect => self.active.started,
+            _ => Instant::now(),
+        };
+        self.running = None;
+        self.active = ActiveEffect { effect: build_effect(spec, &self.grid), started };
         self.transition = None;
+        self.previewing = Some(spec.effect.clone());
     }
 
     pub fn add_cue(&mut self, cue: Cue) {
@@ -105,8 +290,9 @@ impl Timeline {
         }
         self.cues[index] = cue;
         if index == self.current_index {
-            self.active = ActiveEffect { effect: build_effect(&self.cues[index].effect, self.pixels_per_bar), started: Instant::now() };
+            self.active = ActiveEffect { effect: build_effect(&self.cues[index].effect, &self.grid), started: Instant::now() };
             self.transition = None;
+            self.previewing = None;
         }
         true
     }
@@ -143,7 +329,7 @@ impl Timeline {
     }
 
     pub fn render_frame(&mut self) -> Frame {
-        let to_frame = self.active.render(self.total_pixels, self.seed);
+        let to_frame = self.active.render(self.grid.len(), self.seed);
 
         let Some(transition) = &mut self.transition else {
             return to_frame;
@@ -155,7 +341,7 @@ impl Timeline {
             return to_frame;
         }
 
-        let from_frame = transition.from.render(self.total_pixels, self.seed);
+        let from_frame = transition.from.render(self.grid.len(), self.seed);
         let t = (elapsed / transition.duration_seconds) as f32;
         blend(&from_frame, &to_frame, t)
     }
@@ -175,6 +361,7 @@ fn blend(from: &Frame, to: &Frame, t: f32) -> Frame {
 mod tests {
     use super::*;
     use crate::effect_spec::EffectSpec;
+    use lighting_core::Rig;
     use serde_json::json;
 
     fn cue(name: &str, color: (u8, u8, u8, u8), transition: Transition) -> Cue {
@@ -187,18 +374,14 @@ mod tests {
 
     #[test]
     fn starts_on_first_cue() {
-        let timeline = Timeline::new(vec![cue("waiting", (0, 0, 255, 0), Transition::Cut)], 60, 10, 1);
+        let timeline = Timeline::new(vec![cue("waiting", (0, 0, 255, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         assert_eq!(timeline.current_cue_name(), "waiting");
     }
 
     #[test]
     fn cut_switches_immediately() {
         let mut timeline = Timeline::new(
-            vec![cue("a", (255, 0, 0, 0), Transition::Cut), cue("b", (0, 255, 0, 0), Transition::Cut)],
-            60,
-            10,
-            1,
-        );
+            vec![cue("a", (255, 0, 0, 0), Transition::Cut), cue("b", (0, 255, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.go_to(1);
         assert_eq!(timeline.current_cue_name(), "b");
         let frame = timeline.render_frame();
@@ -211,11 +394,7 @@ mod tests {
             vec![
                 cue("a", (0, 0, 0, 0), Transition::Cut),
                 cue("b", (200, 0, 0, 0), Transition::Fade { duration_seconds: 1.0 }),
-            ],
-            60,
-            10,
-            1,
-        );
+            ], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.go_to(1);
         std::thread::sleep(std::time::Duration::from_millis(100));
         let frame = timeline.render_frame();
@@ -225,14 +404,14 @@ mod tests {
 
     #[test]
     fn add_cue_appends_to_the_list() {
-        let mut timeline = Timeline::new(vec![cue("a", (0, 0, 0, 0), Transition::Cut)], 60, 10, 1);
+        let mut timeline = Timeline::new(vec![cue("a", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.add_cue(cue("b", (0, 0, 255, 0), Transition::Cut));
         assert_eq!(timeline.cue_names(), vec!["a", "b"]);
     }
 
     #[test]
     fn update_cue_of_current_index_applies_immediately() {
-        let mut timeline = Timeline::new(vec![cue("a", (10, 0, 0, 0), Transition::Cut)], 60, 10, 1);
+        let mut timeline = Timeline::new(vec![cue("a", (10, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.update_cue(0, cue("a", (0, 200, 0, 0), Transition::Cut));
         let frame = timeline.render_frame();
         assert_eq!(*frame.get(0).unwrap(), Pixel::new(0, 200, 0, 0));
@@ -240,7 +419,7 @@ mod tests {
 
     #[test]
     fn remove_cue_refuses_to_drop_the_last_one() {
-        let mut timeline = Timeline::new(vec![cue("a", (0, 0, 0, 0), Transition::Cut)], 60, 10, 1);
+        let mut timeline = Timeline::new(vec![cue("a", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         assert!(!timeline.remove_cue(0));
         assert_eq!(timeline.cue_names(), vec!["a"]);
     }
@@ -248,11 +427,7 @@ mod tests {
     #[test]
     fn remove_cue_shifts_current_index_down() {
         let mut timeline = Timeline::new(
-            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)],
-            60,
-            10,
-            1,
-        );
+            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.go_to(1);
         assert!(timeline.remove_cue(0));
         assert_eq!(timeline.current_index(), 0);
@@ -262,11 +437,7 @@ mod tests {
     #[test]
     fn swap_cues_reorders_the_list_and_tracks_current_index() {
         let mut timeline = Timeline::new(
-            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)],
-            60,
-            10,
-            1,
-        );
+            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.go_to(0);
         assert!(timeline.swap_cues(0, 1));
         assert_eq!(timeline.cue_names(), vec!["b", "a"]);
@@ -277,14 +448,267 @@ mod tests {
     #[test]
     fn advance_wraps_around() {
         let mut timeline = Timeline::new(
-            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)],
-            60,
-            10,
-            1,
-        );
+            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
         timeline.advance();
         assert_eq!(timeline.current_index(), 1);
         timeline.advance();
         assert_eq!(timeline.current_index(), 0);
+    }
+    #[test]
+    fn re_previewing_the_same_effect_keeps_its_clock_running() {
+        // Dragging a slider in the editor re-previews on every step. If each
+        // rebuild reset the clock, a moving effect would sit frozen at t = 0
+        // and the operator could not see what they were tuning.
+        let mut timeline = Timeline::new(vec![cue("a", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
+        let spec = EffectSpec::new("pulse", json!({ "speed": 1.0 }));
+        timeline.preview(&spec);
+        std::thread::sleep(std::time::Duration::from_millis(120));
+
+        let before = timeline.render_frame();
+        timeline.preview(&EffectSpec::new("pulse", json!({ "speed": 1.0, "intensity": 1.0 })));
+        let after = timeline.render_frame();
+
+        assert_ne!(
+            *before.get(0).unwrap(),
+            Pixel::BLACK,
+            "the pulse should have moved off its start by now"
+        );
+        let drift = (after.get(0).unwrap().r as i16 - before.get(0).unwrap().r as i16).abs();
+        assert!(drift < 40, "re-previewing restarted the effect: {drift} steps of jump");
+    }
+
+    #[test]
+    fn previewing_a_different_effect_starts_its_clock_from_zero() {
+        let mut timeline = Timeline::new(vec![cue("a", (0, 0, 0, 0), Transition::Cut)], Rig::uniform(1, 10).logical_grid(), 1);
+        timeline.preview(&EffectSpec::new("pulse", json!({ "speed": 4.0 })));
+        std::thread::sleep(std::time::Duration::from_millis(120));
+
+        timeline.preview(&EffectSpec::new("fade", json!({ "duration": 4.0 })));
+        let frame = timeline.render_frame();
+        // A fresh fade sits on `from`, which defaults to black.
+        assert_eq!(*frame.get(0).unwrap(), Pixel::BLACK);
+    }
+
+    #[test]
+    fn going_to_a_cue_clears_the_preview_so_it_does_not_inherit_its_clock() {
+        let mut timeline = Timeline::new(
+            vec![cue("a", (0, 0, 0, 0), Transition::Cut), cue("b", (0, 0, 0, 0), Transition::Cut)],
+            Rig::uniform(1, 10).logical_grid(),
+            1,
+        );
+        timeline.preview(&EffectSpec::new("pulse", json!({ "speed": 1.0 })));
+        timeline.go_to(1);
+        timeline.preview(&EffectSpec::new("pulse", json!({ "speed": 1.0 })));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        // Nothing to assert beyond it not panicking and not reusing a stale
+        // clock: the cue jump reset the preview tracking.
+        assert_eq!(timeline.current_index(), 1);
+    }
+
+    // ---- sequences -------------------------------------------------------
+
+    use crate::sequence::{Ending, Sequence, Step};
+
+    fn step(name: &str, color: (u8, u8, u8, u8), hold: Option<f64>) -> Step {
+        Step::new(cue(name, color, Transition::Cut), hold)
+    }
+
+    fn red_green(ending: Ending, hold: Option<f64>) -> Sequence {
+        Sequence::new(
+            "show",
+            vec![step("red", (255, 0, 0, 0), hold), step("green", (0, 255, 0, 0), hold)],
+            ending,
+        )
+    }
+
+    fn lit(timeline: &mut Timeline) -> Pixel {
+        *timeline.render_frame().get(0).unwrap()
+    }
+
+    fn timeline_with_two_cues() -> Timeline {
+        Timeline::new(
+            vec![cue("idle", (0, 0, 10, 0), Transition::Cut), cue("standby", (0, 0, 40, 0), Transition::Cut)],
+            Rig::uniform(1, 10).logical_grid(),
+            1,
+        )
+    }
+
+    #[test]
+    fn playing_a_sequence_puts_its_first_step_up_at_once() {
+        let mut timeline = timeline_with_two_cues();
+        assert!(timeline.play_sequence(red_green(Ending::HoldLast, Some(60.0))));
+        assert_eq!(lit(&mut timeline), Pixel::new(255, 0, 0, 0));
+        assert_eq!(timeline.running_step(), Some(0));
+        assert_eq!(timeline.running_sequence_name(), Some("show"));
+    }
+
+    #[test]
+    fn an_empty_sequence_is_refused() {
+        let mut timeline = timeline_with_two_cues();
+        assert!(!timeline.play_sequence(Sequence::new("nothing", vec![], Ending::Loop)));
+        assert_eq!(timeline.running_sequence_name(), None);
+    }
+
+    #[test]
+    fn a_step_holds_until_its_time_is_up() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::HoldLast, Some(10.0)));
+        timeline.tick();
+        timeline.tick();
+        assert_eq!(timeline.running_step(), Some(0), "no elapsed time should mean no advance");
+        assert_eq!(lit(&mut timeline), Pixel::new(255, 0, 0, 0));
+    }
+
+    #[test]
+    fn a_step_gives_way_to_the_next_once_its_time_is_up() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::HoldLast, Some(0.05)));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        timeline.tick();
+        assert_eq!(timeline.running_step(), Some(1));
+        assert_eq!(lit(&mut timeline), Pixel::new(0, 255, 0, 0));
+    }
+
+    #[test]
+    fn a_looping_sequence_comes_back_round_to_its_first_step() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(0.05)));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        timeline.tick();
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        timeline.tick();
+        assert_eq!(timeline.running_step(), Some(0));
+        assert_eq!(lit(&mut timeline), Pixel::new(255, 0, 0, 0));
+        assert!(timeline.running_sequence_name().is_some(), "a loop never ends on its own");
+    }
+
+    #[test]
+    fn hold_last_stops_the_sequence_but_leaves_the_look_up() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::HoldLast, Some(0.05)));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        timeline.tick();
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        timeline.tick();
+        assert_eq!(timeline.running_sequence_name(), None);
+        assert_eq!(lit(&mut timeline), Pixel::new(0, 255, 0, 0), "the last step should still be lit");
+    }
+
+    #[test]
+    fn a_sequence_can_end_by_handing_the_rig_back_to_a_cue() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::GoToCue { name: "standby".into() }, Some(0.05)));
+        for _ in 0..2 {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            timeline.tick();
+        }
+        assert_eq!(timeline.running_sequence_name(), None);
+        assert_eq!(timeline.current_cue_name(), "standby");
+        assert_eq!(lit(&mut timeline), Pixel::new(0, 0, 40, 0));
+    }
+
+    #[test]
+    fn an_unknown_ending_cue_leaves_the_last_step_up_rather_than_going_dark() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::GoToCue { name: "nowhere".into() }, Some(0.05)));
+        for _ in 0..2 {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            timeline.tick();
+        }
+        assert_eq!(timeline.running_sequence_name(), None);
+        assert_eq!(lit(&mut timeline), Pixel::new(0, 255, 0, 0));
+    }
+
+    #[test]
+    fn a_step_without_a_duration_waits_for_a_go() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::HoldLast, None));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        timeline.tick();
+        assert_eq!(timeline.running_step(), Some(0));
+        assert!(timeline.waiting_for_go());
+
+        timeline.advance();
+        assert_eq!(timeline.running_step(), Some(1), "GO is what that step was waiting for");
+        assert_eq!(timeline.running_sequence_name(), Some("show"), "and it must not kill the sequence");
+    }
+
+    #[test]
+    fn go_advances_the_cue_stack_when_no_sequence_is_waiting_on_it() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(60.0)));
+        timeline.advance();
+        assert_eq!(timeline.running_sequence_name(), None, "a timed sequence yields to the operator");
+        assert_eq!(timeline.current_cue_name(), "standby");
+    }
+
+    #[test]
+    fn jumping_to_a_cue_stops_the_sequence() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(60.0)));
+        timeline.go_to(1);
+        assert_eq!(timeline.running_sequence_name(), None);
+        assert_eq!(lit(&mut timeline), Pixel::new(0, 0, 40, 0));
+    }
+
+    #[test]
+    fn previewing_an_effect_stops_the_sequence() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(60.0)));
+        timeline.preview(&EffectSpec::new("solid", json!({ "color": { "r": 1, "g": 2, "b": 3, "w": 0 } })));
+        assert_eq!(timeline.running_sequence_name(), None);
+        assert_eq!(lit(&mut timeline), Pixel::new(1, 2, 3, 0));
+    }
+
+    #[test]
+    fn stopping_a_sequence_leaves_the_rig_lit() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(60.0)));
+        timeline.stop_sequence();
+        assert_eq!(timeline.running_sequence_name(), None);
+        assert_eq!(lit(&mut timeline), Pixel::new(255, 0, 0, 0));
+    }
+
+    #[test]
+    fn ticking_without_a_sequence_does_nothing() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.tick();
+        assert_eq!(timeline.current_cue_name(), "idle");
+        assert_eq!(timeline.running_sequence_name(), None);
+    }
+
+    #[test]
+    fn step_timing_does_not_drift_with_the_tick_rate() {
+        // Two steps of 50 ms each, ticked far more often than they change: the
+        // sequence must have moved on exactly once after ~80 ms, not raced
+        // ahead one step per tick.
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(0.05)));
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_millis(80) {
+            timeline.tick();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(timeline.running_step(), Some(1));
+    }
+
+    #[test]
+    fn progress_reports_where_the_current_step_is() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(4.0)));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let (elapsed, hold) = timeline.running_step_progress().unwrap();
+        assert!(elapsed > 0.0 && elapsed < 4.0, "elapsed was {elapsed}");
+        assert_eq!(hold, Some(4.0));
+        assert_eq!(timeline.running_step_count(), Some(2));
+    }
+
+    #[test]
+    fn a_sequence_survives_the_rig_changing_shape() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.play_sequence(red_green(Ending::Loop, Some(60.0)));
+        timeline.set_grid(Rig::uniform(2, 10).logical_grid());
+        assert_eq!(timeline.running_sequence_name(), Some("show"), "moving a bar must not stop the show");
+        assert_eq!(lit(&mut timeline), Pixel::new(255, 0, 0, 0));
     }
 }

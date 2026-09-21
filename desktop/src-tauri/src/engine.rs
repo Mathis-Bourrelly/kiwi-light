@@ -6,31 +6,59 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lighting_core::{ColorOrder, Frame, Patch, Pixel, PixelDirection, PixelFormat, Rig};
-use lighting_engine::{load_show, save_show, tournament_cues, Cue, Preset, Timeline};
-use lighting_osc::{decode_message, OscArg};
+use lighting_engine::{
+    default_presets, load_show, read_bundle, save_show, tournament_cues, unique_name, write_bundle, Bundle, Cue,
+    Preset,
+    SceneBinding, Sequence, Show, ShowError, Timeline,
+};
+use lighting_osc::{decode_message, OscArg, OscMessage};
 use lighting_output::{frame_to_universes, preflight, ArtNetOutput, OutputBackend, SacnOutput};
 use serde::Serialize;
 
 const SEED: u64 = 42;
 const OUTPUT_HZ: u64 = 40;
+/// How often a running sequence is checked for its next step. Fine enough that
+/// a step boundary lands within a frame of its time, and cheap: a tick that has
+/// nothing to do is a lock and a comparison.
+const SHOW_CLOCK_HZ: u64 = 40;
 
 /// Fixed listening port for external control (docs section 32: Stream Deck,
 /// TouchOSC, third-party consoles). Supported addresses:
 ///   /cue/go   i   -> jump to cue index
-///   /cue/next     -> advance to the next cue
-///   /scene    s   -> jump to the cue named `s` (case-insensitive)
+///   /cue/next     -> advance to the next cue, or step a waiting sequence on
+///   /scene    s   -> play the sequence bound to scene `s`, else the sequence
+///                    or cue of that name (case-insensitive)
 ///   /scene/<name> -> same, for OBS plugins that embed the name in the address
 ///                    itself (e.g. "OSC for OBS": set its prefix to "/scene/"
 ///                    and its target port to OSC_PORT); underscores -> spaces
+///   /sequence s   -> play the sequence named `s`
+///   /sequence/stop-> stop the running sequence, leaving its look up
 ///   /blackout i|f -> toggle blackout (0 = off, anything else = on)
 ///   /master   f|i -> set master intensity, in [0.0, 1.0]
 pub const OSC_PORT: u16 = 9000;
 
-// Outside src-tauri/ and desktop/ on purpose: both are watched by `tauri dev`
-// and `vite`, so saving inside them would trigger a full app rebuild on every
-// cue change or bar drag.
+// In development: outside src-tauri/ and desktop/ on purpose, since both are
+// watched by `tauri dev` and `vite` — saving inside them would trigger a full
+// app rebuild on every cue change or bar drag.
+//
+// In a packaged build that repo path is meaningless: it's baked in at compile
+// time and names a directory on whatever machine did the build, which won't
+// exist on the machine running the app. So a release keeps the show alongside
+// the app's own data instead.
 fn show_path() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../show.lighting"))
+    if cfg!(debug_assertions) {
+        return PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../show.lighting"));
+    }
+
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir);
+    let directory = base.join("com.kiwilight.app");
+    // Best effort: if this fails, saving reports the error through the usual
+    // path rather than taking the app down at startup.
+    let _ = std::fs::create_dir_all(&directory);
+    directory.join("show.lighting")
 }
 
 pub fn default_patch() -> Patch {
@@ -43,12 +71,11 @@ pub fn default_patch() -> Patch {
     }
 }
 
+/// The effects the picker offers. Defined once, next to the builder that has
+/// to handle each of them (`lighting_engine::EFFECT_NAMES`), so a new effect
+/// cannot be added to one and forgotten in the other.
 pub fn effect_names() -> Vec<&'static str> {
-    vec![
-        "solid", "fade", "pulse", "gradient", "strobe", "flash", "wave", "chase", "sparkle", "fire", "rainbow", "wipe",
-        "random", "breath", "mirror", "center_out", "outside_in", "alternate", "plasma", "comet", "water", "lava",
-        "aurora", "lightning", "embers", "rain", "ripple", "wind", "leaves", "circle",
-    ]
+    lighting_engine::EFFECT_NAMES.to_vec()
 }
 
 /// Which output protocol carries the frame to the network (docs section 30, 31, 73).
@@ -77,6 +104,16 @@ pub struct Diagnostics {
     pub frame_time_ms: f32,
     pub output_errors: u64,
     pub last_error: Option<String>,
+    /// Whether the OSC port is actually open. It matters far more now that
+    /// shows are fired from outside: without it, a port taken by another
+    /// program looks exactly like OBS not sending anything.
+    pub osc_listening: bool,
+    /// Why the port could not be opened, if it could not.
+    pub osc_error: Option<String>,
+    /// The last address that arrived, and whether anything answered it — the
+    /// quickest way to tell "OBS is not sending" from "the name does not match".
+    pub osc_last_message: Option<String>,
+    pub osc_messages: u64,
 }
 
 pub struct EngineState {
@@ -90,58 +127,126 @@ pub struct EngineState {
     pub master: f32,
     pub diagnostics: Diagnostics,
     pub presets: Vec<Preset>,
+    pub sequences: Vec<Sequence>,
+    /// Where this engine saves. Held rather than recomputed on every write, so
+    /// a test can point an engine at a scratch file instead of the real show.
+    show_path: PathBuf,
+    /// Which OBS scene starts which sequence. Empty is the normal case: a
+    /// scene finds a sequence of the same name without any binding.
+    pub bindings: Vec<SceneBinding>,
     output: Option<Box<dyn OutputBackend + Send>>,
+}
+
+/// What an import actually did. Counts rather than a bare "ok" because
+/// importing a file that turned out to hold nothing looks exactly like a
+/// successful import otherwise.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct ImportReport {
+    pub cues: usize,
+    pub presets: usize,
+    pub sequences: usize,
+    /// Names that collided and were numbered, as "old -> new".
+    pub renamed: Vec<String>,
 }
 
 impl EngineState {
     pub fn new() -> Self {
-        let (patch, rig, cues, presets) = match load_show(show_path()) {
+        Self::from_path(show_path())
+    }
+
+    /// An engine pointed at a scratch show file, for tests in other modules.
+    #[cfg(test)]
+    pub fn for_tests(path: PathBuf) -> Self {
+        Self::from_path(path)
+    }
+
+    fn from_path(path: PathBuf) -> Self {
+        let show = match load_show(&path) {
             Ok(loaded) => loaded,
             Err(_) => {
                 let patch = default_patch();
                 let rig = Rig::uniform(patch.bars, patch.pixels_per_bar);
-                let cues = tournament_cues();
-                let presets = Vec::new();
-                let _ = save_show(show_path(), "Tournament Arena", patch.clone(), rig.clone(), &cues, &presets);
-                (patch, rig, cues, presets)
+                let fresh = Show {
+                    patch,
+                    rig,
+                    cues: tournament_cues(),
+                    presets: default_presets(),
+                    sequences: Vec::new(),
+                    bindings: Vec::new(),
+                };
+                let _ = save_show(&path, "Tournament Arena", &fresh);
+                fresh
             }
         };
 
-        let timeline = Timeline::new(cues, patch.pixels_per_bar, rig.total_pixels(), SEED);
+        let timeline = Timeline::new(show.cues, show.rig.logical_grid(), SEED);
         Self {
-            patch,
-            rig,
+            patch: show.patch,
+            rig: show.rig,
             timeline,
             mode: EngineMode::Simulation,
             blackout: false,
             master: 1.0,
             diagnostics: Diagnostics::default(),
-            presets,
+            presets: show.presets,
+            sequences: show.sequences,
+            show_path: path,
+            bindings: show.bindings,
             output: None,
         }
     }
 
     fn persist_show(&self) {
-        let _ = save_show(
-            show_path(),
-            "Tournament Arena",
-            self.patch.clone(),
-            self.rig.clone(),
-            self.timeline.cues(),
-            &self.presets,
-        );
+        let show = Show {
+            patch: self.patch.clone(),
+            rig: self.rig.clone(),
+            cues: self.timeline.cues().to_vec(),
+            presets: self.presets.clone(),
+            sequences: self.sequences.clone(),
+            bindings: self.bindings.clone(),
+        };
+        let _ = save_show(&self.show_path, "Tournament Arena", &show);
     }
 
-    pub fn set_bar_transform(&mut self, index: usize, x: f32, z: f32, rotation: f32) -> bool {
-        let moved = self.rig.set_bar_transform(index, x, z, rotation);
+    pub fn set_bar_transform(&mut self, index: usize, x: f32, y: f32, z: f32, rotation: f32) -> bool {
+        let moved = self.rig.set_bar_transform(index, x, y, z, rotation);
         if moved {
-            self.persist_show();
+            self.sync_layout();
         }
         moved
     }
 
     pub fn reset_bar_layout(&mut self) {
         self.rig.reset_layout();
+        self.sync_layout();
+    }
+
+    pub fn add_bar(&mut self) {
+        self.rig.add_bar(self.patch.pixels_per_bar);
+        self.sync_patch_to_rig();
+    }
+
+    pub fn remove_bar(&mut self, index: usize) -> bool {
+        let removed = self.rig.remove_bar(index);
+        if removed {
+            self.sync_patch_to_rig();
+        }
+        removed
+    }
+
+    /// The patch's bar count and the timeline's frame size are both derived
+    /// from the rig, so every add/remove has to carry them along or the engine
+    /// renders into a buffer that no longer matches the hardware.
+    fn sync_patch_to_rig(&mut self) {
+        self.patch.bars = self.rig.bars.len() as u32;
+        self.sync_layout();
+    }
+
+    /// Hands the rig's current shape to the timeline so grid-aware effects
+    /// (fire, circle, ...) follow bars being moved, stacked, added or removed,
+    /// then saves the show.
+    fn sync_layout(&mut self) {
+        self.timeline.set_grid(self.rig.logical_grid());
         self.persist_show();
     }
 
@@ -175,6 +280,108 @@ impl EngineState {
         moved
     }
 
+    /// Packs the chosen cues, presets and sequences into a bundle to hand to
+    /// someone else. Indices that do not exist are skipped rather than
+    /// refused: a selection made a moment before a delete should still export
+    /// what is left of it.
+    pub fn bundle_of(&self, name: impl Into<String>, cues: &[usize], presets: &[usize], sequences: &[usize]) -> Bundle {
+        let mut bundle = Bundle::new(name);
+        bundle.cues = cues.iter().filter_map(|i| self.timeline.cues().get(*i).cloned()).collect();
+        bundle.presets = presets.iter().filter_map(|i| self.presets.get(*i).cloned()).collect();
+        bundle.sequences = sequences.iter().filter_map(|i| self.sequences.get(*i).cloned()).collect();
+        bundle
+    }
+
+    /// Adds everything in a bundle to this show, never replacing. Anything
+    /// whose name is already taken comes in numbered, and the names that had
+    /// to change are reported so the operator is told rather than left to
+    /// notice.
+    pub fn import_bundle(&mut self, bundle: Bundle) -> ImportReport {
+        let mut report = ImportReport::default();
+
+        for mut cue in bundle.cues {
+            let taken: Vec<String> = self.timeline.cues().iter().map(|c| c.name.clone()).collect();
+            let name = unique_name(&taken, &cue.name);
+            if name != cue.name {
+                report.renamed.push(format!("{} -> {}", cue.name, name));
+            }
+            cue.name = name;
+            self.timeline.add_cue(cue);
+            report.cues += 1;
+        }
+
+        for mut preset in bundle.presets {
+            let taken: Vec<String> = self.presets.iter().map(|p| p.name.clone()).collect();
+            let name = unique_name(&taken, &preset.name);
+            if name != preset.name {
+                report.renamed.push(format!("{} -> {}", preset.name, name));
+            }
+            preset.name = name;
+            self.presets.push(preset);
+            report.presets += 1;
+        }
+
+        for mut sequence in bundle.sequences {
+            let taken: Vec<String> = self.sequences.iter().map(|s| s.name.clone()).collect();
+            let name = unique_name(&taken, &sequence.name);
+            if name != sequence.name {
+                report.renamed.push(format!("{} -> {}", sequence.name, name));
+            }
+            sequence.name = name;
+            self.sequences.push(sequence);
+            report.sequences += 1;
+        }
+
+        self.persist_show();
+        report
+    }
+
+    /// Writes a bundle file.
+    pub fn export_bundle(&self, path: &std::path::Path, bundle: &Bundle) -> Result<(), ShowError> {
+        let _ = self;
+        write_bundle(path, bundle)
+    }
+
+    /// Saves the whole show somewhere else — a copy for a USB stick or a
+    /// backup — without changing where this engine saves from now on.
+    pub fn export_show_to(&self, path: &std::path::Path, name: &str) -> Result<(), ShowError> {
+        let show = Show {
+            patch: self.patch.clone(),
+            rig: self.rig.clone(),
+            cues: self.timeline.cues().to_vec(),
+            presets: self.presets.clone(),
+            sequences: self.sequences.clone(),
+            bindings: self.bindings.clone(),
+        };
+        save_show(path, name, &show)
+    }
+
+    /// Reads a bundle file, leaving it to the caller to decide what to do with
+    /// what is in it.
+    pub fn read_bundle_file(&self, path: &std::path::Path) -> Result<Bundle, ShowError> {
+        let _ = self;
+        read_bundle(path)
+    }
+
+    /// Opens a show file, replacing everything: patch, bar layout, cues,
+    /// presets, sequences and scene bindings.
+    ///
+    /// The engine keeps saving to its own file afterwards, so this copies the
+    /// show in rather than following the file that was opened. A venue's stick
+    /// can be pulled out mid-show without the console losing where it saves.
+    pub fn open_show(&mut self, path: &std::path::Path) -> Result<(), ShowError> {
+        let show = load_show(path)?;
+
+        self.timeline = Timeline::new(show.cues, show.rig.logical_grid(), SEED);
+        self.patch = show.patch;
+        self.rig = show.rig;
+        self.presets = show.presets;
+        self.sequences = show.sequences;
+        self.bindings = show.bindings;
+        self.persist_show();
+        Ok(())
+    }
+
     pub fn add_preset(&mut self, preset: Preset) {
         self.presets.push(preset);
         self.persist_show();
@@ -196,13 +403,69 @@ impl EngineState {
         true
     }
 
+    pub fn add_sequence(&mut self, sequence: Sequence) {
+        self.sequences.push(sequence);
+        self.persist_show();
+    }
+
+    pub fn update_sequence(&mut self, index: usize, sequence: Sequence) -> bool {
+        let Some(slot) = self.sequences.get_mut(index) else { return false };
+        *slot = sequence;
+        self.persist_show();
+        true
+    }
+
+    pub fn remove_sequence(&mut self, index: usize) -> bool {
+        if index >= self.sequences.len() {
+            return false;
+        }
+        // A binding pointing at a sequence that no longer exists would fail
+        // silently the next time that scene came up, so it goes with it.
+        let removed = self.sequences.remove(index);
+        self.bindings.retain(|binding| !binding.sequence.eq_ignore_ascii_case(&removed.name));
+        self.persist_show();
+        true
+    }
+
+    pub fn play_sequence(&mut self, index: usize) -> bool {
+        let Some(sequence) = self.sequences.get(index).cloned() else { return false };
+        self.timeline.play_sequence(sequence)
+    }
+
+    /// Starts the sequence a scene name points at.
+    ///
+    /// A binding wins, then a sequence of the same name, then a cue of the same
+    /// name — so an OBS scene keeps working the way it did before sequences
+    /// existed, and needs no configuration at all when the names line up.
+    pub fn trigger_scene(&mut self, scene: &str) -> bool {
+        let bound = self.bindings.iter().find(|binding| binding.matches(scene)).map(|binding| binding.sequence.clone());
+        let target = bound.as_deref().unwrap_or(scene.trim());
+
+        if let Some(index) = self.sequences.iter().position(|s| s.name.eq_ignore_ascii_case(target)) {
+            return self.play_sequence(index);
+        }
+        self.go_to_cue_named(target)
+    }
+
+    pub fn play_sequence_named(&mut self, name: &str) -> bool {
+        let Some(index) = self.sequences.iter().position(|s| s.name.eq_ignore_ascii_case(name.trim())) else {
+            return false;
+        };
+        self.play_sequence(index)
+    }
+
+    pub fn set_bindings(&mut self, bindings: Vec<SceneBinding>) {
+        self.bindings = bindings;
+        self.persist_show();
+    }
+
     pub fn render_display_frame(&mut self) -> Frame {
         if self.blackout {
             return Frame::black(self.rig.total_pixels());
         }
         let mut frame = self.timeline.render_frame();
         apply_master(&mut frame, self.master);
-        frame
+        self.rig.apply_spatial_order(&frame)
     }
 
     pub fn run_preflight(&self) -> Vec<String> {
@@ -311,12 +574,43 @@ pub fn spawn_output_worker(state: SharedEngine) {
     });
 }
 
+/// Drives running sequences.
+///
+/// Deliberately its own thread rather than a step inside the render loop: the
+/// output worker only runs while LIVE, and the UI only asks for frames while
+/// its window is up. A sequence fired by OBS has to keep its timing whatever
+/// the engine's mode and whether anyone is looking at the app.
+pub fn spawn_show_clock(state: SharedEngine) {
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_millis(1000 / SHOW_CLOCK_HZ));
+        state.lock().unwrap().timeline.tick();
+    });
+}
+
 /// Listens for OSC control messages, independent of production mode — an
 /// external console can pre-stage cues even while SIMULATION (docs section 32).
 pub fn spawn_osc_listener(state: SharedEngine) {
     thread::spawn(move || {
-        let Ok(socket) = UdpSocket::bind(("0.0.0.0", OSC_PORT)) else {
-            return;
+        let socket = loop {
+            match UdpSocket::bind(("0.0.0.0", OSC_PORT)) {
+                Ok(socket) => {
+                    let mut engine = state.lock().unwrap();
+                    engine.diagnostics.osc_listening = true;
+                    engine.diagnostics.osc_error = None;
+                    break socket;
+                }
+                Err(err) => {
+                    // Giving up here used to kill external control for the
+                    // whole session without a word. The usual cause is the port
+                    // still being held by a previous run, which clears in a few
+                    // seconds — so it says so, and keeps trying.
+                    let mut engine = state.lock().unwrap();
+                    engine.diagnostics.osc_listening = false;
+                    engine.diagnostics.osc_error = Some(format!("port {OSC_PORT}: {err}"));
+                    drop(engine);
+                    thread::sleep(Duration::from_secs(3));
+                }
+            }
         };
 
         let mut buf = [0u8; 1024];
@@ -324,40 +618,248 @@ pub fn spawn_osc_listener(state: SharedEngine) {
             let Ok((len, _)) = socket.recv_from(&mut buf) else { continue };
             let Some(message) = decode_message(&buf[..len]) else { continue };
             let mut engine = state.lock().unwrap();
+            let handled = apply_osc(&mut engine, &message);
 
-            match message.address.as_str() {
-                "/cue/go" => {
-                    if let Some(index) = message.args.first().and_then(OscArg::as_i32) {
-                        if index >= 0 {
-                            engine.timeline.go_to(index as usize);
-                        }
-                    }
-                }
-                "/cue/next" => engine.timeline.advance(),
-                "/scene" => {
-                    if let Some(OscArg::Str(name)) = message.args.first() {
-                        engine.go_to_cue_named(name);
-                    }
-                }
-                "/blackout" => {
-                    if let Some(value) = message.args.first().and_then(OscArg::as_f32) {
-                        engine.blackout = value != 0.0;
-                    }
-                }
-                "/master" => {
-                    if let Some(value) = message.args.first().and_then(OscArg::as_f32) {
-                        engine.set_master(value);
-                    }
-                }
-                other => {
-                    // OBS plugins like "OSC for OBS" embed the scene name in the
-                    // address itself rather than sending it as an argument, e.g.
-                    // `/scene/Wide_Shot` if the plugin's prefix is set to `/scene/`.
-                    if let Some(name) = other.strip_prefix("/scene/") {
-                        engine.go_to_cue_named(&name.replace('_', " "));
-                    }
-                }
-            }
+            engine.diagnostics.osc_messages += 1;
+            engine.diagnostics.osc_last_message =
+                Some(format!("{}{}", message.address, if handled { "" } else { " (no match)" }));
         }
     });
+}
+
+/// Acts on one OSC message. Split out from the socket loop so it can be tested
+/// without a network, and returns whether anything answered the message.
+fn apply_osc(engine: &mut EngineState, message: &OscMessage) -> bool {
+    match message.address.as_str() {
+        "/cue/go" => match message.args.first().and_then(OscArg::as_i32) {
+            Some(index) if index >= 0 => {
+                engine.timeline.go_to(index as usize);
+                true
+            }
+            _ => false,
+        },
+        "/cue/next" => {
+            engine.timeline.advance();
+            true
+        }
+        "/scene" => match message.args.first() {
+            Some(OscArg::Str(name)) => engine.trigger_scene(name),
+            _ => false,
+        },
+        "/sequence" => match message.args.first() {
+            Some(OscArg::Str(name)) => engine.play_sequence_named(name),
+            _ => false,
+        },
+        "/sequence/stop" => {
+            engine.timeline.stop_sequence();
+            true
+        }
+        "/blackout" => match message.args.first().and_then(OscArg::as_f32) {
+            Some(value) => {
+                engine.blackout = value != 0.0;
+                true
+            }
+            None => false,
+        },
+        "/master" => match message.args.first().and_then(OscArg::as_f32) {
+            Some(value) => {
+                engine.set_master(value);
+                true
+            }
+            None => false,
+        },
+        other => {
+            // OBS plugins like "OSC for OBS" embed the scene name in the
+            // address itself rather than sending it as an argument, e.g.
+            // `/scene/Wide_Shot` if the plugin's prefix is set to `/scene/`.
+            match other.strip_prefix("/scene/") {
+                Some(name) => engine.trigger_scene(&name.replace('_', " ")),
+                None => false,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lighting_engine::{Ending, EffectSpec, Sequence, Step, Transition};
+    use lighting_osc::OscMessage;
+    use serde_json::{json, Value};
+
+    fn solid(color: (u8, u8, u8)) -> EffectSpec {
+        EffectSpec::new("solid", json!({ "color": { "r": color.0, "g": color.1, "b": color.2, "w": 0 } }))
+    }
+
+    fn sequence(name: &str) -> Sequence {
+        Sequence::new(
+            name,
+            vec![Step::new(Cue::new("step", solid((255, 0, 0)), Transition::Cut), Some(60.0))],
+            Ending::HoldLast,
+        )
+    }
+
+    /// An engine pointed at a scratch file, so tests never touch the real show.
+    fn engine() -> (tempfile::TempDir, EngineState) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = EngineState::from_path(dir.path().join("show.lighting"));
+        state.add_cue(Cue::new("Interlude", solid((0, 0, 60)), Transition::Cut));
+        (dir, state)
+    }
+
+    fn send(state: &mut EngineState, address: &str, args: Vec<OscArg>) -> bool {
+        apply_osc(state, &OscMessage { address: address.to_string(), args })
+    }
+
+    #[test]
+    fn a_scene_plays_the_sequence_it_is_bound_to() {
+        let (_dir, mut state) = engine();
+        state.add_sequence(sequence("Opening"));
+        state.set_bindings(vec![SceneBinding::new("Intro Tournoi", "Opening")]);
+
+        assert!(send(&mut state, "/scene", vec![OscArg::Str("Intro Tournoi".into())]));
+        assert_eq!(state.timeline.running_sequence_name(), Some("Opening"));
+    }
+
+    #[test]
+    fn an_unbound_scene_finds_a_sequence_of_the_same_name() {
+        let (_dir, mut state) = engine();
+        state.add_sequence(sequence("Opening"));
+
+        assert!(send(&mut state, "/scene", vec![OscArg::Str("opening".into())]));
+        assert_eq!(state.timeline.running_sequence_name(), Some("Opening"));
+    }
+
+    #[test]
+    fn a_scene_still_falls_back_to_a_cue_as_it_always_did() {
+        let (_dir, mut state) = engine();
+
+        assert!(send(&mut state, "/scene", vec![OscArg::Str("Interlude".into())]));
+        assert_eq!(state.timeline.current_cue_name(), "Interlude");
+        assert_eq!(state.timeline.running_sequence_name(), None);
+    }
+
+    #[test]
+    fn a_scene_matching_nothing_changes_nothing_and_says_so() {
+        let (_dir, mut state) = engine();
+        state.add_sequence(sequence("Opening"));
+        let before = state.timeline.current_cue_name().to_string();
+
+        assert!(!send(&mut state, "/scene", vec![OscArg::Str("Camera 3".into())]));
+        assert_eq!(state.timeline.running_sequence_name(), None);
+        assert_eq!(state.timeline.current_cue_name(), before);
+    }
+
+    #[test]
+    fn an_obs_plugin_address_with_the_name_in_it_works_too() {
+        let (_dir, mut state) = engine();
+        state.add_sequence(sequence("Grande Finale"));
+
+        assert!(send(&mut state, "/scene/Grande_Finale", vec![]));
+        assert_eq!(state.timeline.running_sequence_name(), Some("Grande Finale"));
+    }
+
+    #[test]
+    fn a_sequence_can_be_started_and_stopped_by_name() {
+        let (_dir, mut state) = engine();
+        state.add_sequence(sequence("Opening"));
+
+        assert!(send(&mut state, "/sequence", vec![OscArg::Str("Opening".into())]));
+        assert_eq!(state.timeline.running_sequence_name(), Some("Opening"));
+
+        assert!(send(&mut state, "/sequence/stop", vec![]));
+        assert_eq!(state.timeline.running_sequence_name(), None);
+    }
+
+    #[test]
+    fn the_old_control_addresses_still_answer() {
+        let (_dir, mut state) = engine();
+        assert!(send(&mut state, "/master", vec![OscArg::Float(0.5)]));
+        assert_eq!(state.master, 0.5);
+
+        assert!(send(&mut state, "/blackout", vec![OscArg::Int(1)]));
+        assert!(state.blackout);
+
+        let interlude = state.timeline.cue_names().iter().position(|name| *name == "Interlude").unwrap();
+        assert!(send(&mut state, "/cue/go", vec![OscArg::Int(interlude as i32)]));
+        assert_eq!(state.timeline.current_cue_name(), "Interlude");
+
+        assert!(!send(&mut state, "/master", vec![]), "an argument-less /master answers nothing");
+    }
+
+    #[test]
+    fn deleting_a_sequence_takes_its_scene_binding_with_it() {
+        let (_dir, mut state) = engine();
+        state.add_sequence(sequence("Opening"));
+        state.set_bindings(vec![SceneBinding::new("Intro", "Opening"), SceneBinding::new("Outro", "Closing")]);
+
+        assert!(state.remove_sequence(0));
+        assert_eq!(state.bindings, vec![SceneBinding::new("Outro", "Closing")]);
+    }
+
+    #[test]
+    fn sequences_and_bindings_survive_a_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.lighting");
+        {
+            let mut state = EngineState::from_path(path.clone());
+            state.add_sequence(sequence("Opening"));
+            state.set_bindings(vec![SceneBinding::new("Intro", "Opening")]);
+        }
+
+        let reopened = EngineState::from_path(path);
+        assert_eq!(reopened.sequences.len(), 1);
+        assert_eq!(reopened.sequences[0].name, "Opening");
+        assert_eq!(reopened.bindings, vec![SceneBinding::new("Intro", "Opening")]);
+    }
+
+    #[test]
+    fn a_fresh_engine_starts_with_the_tournament_cues_and_no_sequences() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = EngineState::from_path(dir.path().join("show.lighting"));
+        assert!(!state.timeline.cues().is_empty());
+        assert!(state.sequences.is_empty());
+        let _ = Value::Null;
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    use lighting_engine::{EffectSpec, Ending, Sequence, Step, Transition};
+    use serde_json::json;
+
+    /// The whole automated path, threads included: a scene message comes in,
+    /// the sequence starts, and the show clock — not the renderer — is what
+    /// carries it from one step to the next.
+    #[test]
+    fn the_show_clock_walks_a_triggered_sequence_through_its_steps() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = EngineState::from_path(dir.path().join("show.lighting"));
+        let color = |r: u8, g: u8, b: u8| {
+            EffectSpec::new("solid", json!({ "color": { "r": r, "g": g, "b": b, "w": 0 }, "intensity": 1.0 }))
+        };
+        state.add_sequence(Sequence::new(
+            "Opening",
+            vec![
+                Step::new(Cue::new("red", color(255, 0, 0), Transition::Cut), Some(0.2)),
+                Step::new(Cue::new("cyan", color(0, 200, 255), Transition::Cut), Some(0.2)),
+            ],
+            Ending::Loop,
+        ));
+
+        let shared: SharedEngine = Arc::new(Mutex::new(state));
+        spawn_show_clock(shared.clone());
+
+        assert!(shared.lock().unwrap().trigger_scene("Opening"));
+        assert_eq!(shared.lock().unwrap().timeline.running_step(), Some(0));
+        assert_eq!(*shared.lock().unwrap().render_display_frame().get(0).unwrap(), Pixel::new(255, 0, 0, 0));
+
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(shared.lock().unwrap().timeline.running_step(), Some(1), "the clock should have moved it on");
+        assert_eq!(*shared.lock().unwrap().render_display_frame().get(0).unwrap(), Pixel::new(0, 200, 255, 0));
+
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(shared.lock().unwrap().timeline.running_step(), Some(0), "and looped back round");
+    }
 }

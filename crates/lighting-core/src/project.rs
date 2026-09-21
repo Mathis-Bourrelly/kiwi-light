@@ -39,6 +39,11 @@ pub struct Project {
     pub scenes: Vec<serde_json::Value>,
     #[serde(default)]
     pub cues: Vec<serde_json::Value>,
+    /// What fires a show off from outside — OBS scene bindings today. Added
+    /// after the fact, hence `default`: shows saved before it exist and load
+    /// with none, and builds that predate it ignore the field.
+    #[serde(default)]
+    pub triggers: Vec<serde_json::Value>,
 }
 
 impl Project {
@@ -52,6 +57,7 @@ impl Project {
             effects: Vec::new(),
             scenes: Vec::new(),
             cues: Vec::new(),
+            triggers: Vec::new(),
         }
     }
 
