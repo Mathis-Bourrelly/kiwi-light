@@ -57,16 +57,6 @@ pub struct Shape {
     /// Where the figure sits, in [0.0, 1.0] across the rig and up a column.
     pub center_x: f32,
     pub center_y: f32,
-    /// How fast the figure travels from there, in rigs per second across and
-    /// up. Turning on the spot is only half of what a figure does; a star that
-    /// crosses the rig while it spins is the other half, and stacking two of
-    /// them going opposite ways is a whole look on its own.
-    pub drift_x: f32,
-    pub drift_y: f32,
-    /// Whether a figure leaving one side comes back in the other. Off, it
-    /// travels away and stays gone, which is what you want for something that
-    /// makes one pass and leaves.
-    pub wrap: bool,
     /// Squashes the figure along the rig: 1.0 is round in grid space. A rig is
     /// far wider than it is tall, so the shape that looks right in the room is
     /// rarely the one that is round in the grid.
@@ -124,37 +114,19 @@ impl Shape {
     }
 }
 
-/// The shortest way from one point to another on a rig that joins up with
-/// itself: never further than half a rig, in either direction.
-fn wrap_delta(delta: f32) -> f32 {
-    (delta + 0.5).rem_euclid(1.0) - 0.5
-}
-
 impl Effect for Shape {
     fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
         let half_width = (self.thickness / 2.0).max(0.0);
         let softness = self.softness.max(0.0);
         let aspect = self.aspect.max(1e-3);
-        let time = ctx.time_seconds as f32;
-        let spin = (self.rotation + time * self.speed) * TAU;
-        let (center_x, center_y) = (self.center_x + time * self.drift_x, self.center_y + time * self.drift_y);
+        let spin = (self.rotation + ctx.time_seconds as f32 * self.speed) * TAU;
 
         for i in 0..frame.len() {
             let Some(cell) = self.grid.get(i) else { continue };
 
             let x = if cell.columns > 1 { cell.column as f32 / (cell.columns - 1) as f32 } else { 0.5 };
             let y = if cell.rows > 1 { cell.row as f32 / (cell.rows - 1) as f32 } else { 0.5 };
-            let (mut dx, mut dy) = (x - center_x, y - center_y);
-
-            // Wrapping measures the distance the short way round the rig, so a
-            // figure crossing the edge is drawn on both sides at once instead
-            // of vanishing and popping back.
-            if self.wrap {
-                dx = wrap_delta(dx);
-                dy = wrap_delta(dy);
-            }
-
-            dx *= aspect;
+            let (dx, dy) = ((x - self.center_x) * aspect, y - self.center_y);
 
             // Normalized the same way `circle` does, so a size of 1.0 means the
             // same reach in both effects.
@@ -189,9 +161,6 @@ impl Effect for Shape {
             "rotation": self.rotation,
             "center_x": self.center_x,
             "center_y": self.center_y,
-            "drift_x": self.drift_x,
-            "drift_y": self.drift_y,
-            "wrap": self.wrap,
             "aspect": self.aspect,
             "intensity": self.intensity,
         })
@@ -229,9 +198,6 @@ mod tests {
             rotation: 0.0,
             center_x: 0.5,
             center_y: 0.5,
-            drift_x: 0.0,
-            drift_y: 0.0,
-            wrap: false,
             aspect: 1.0,
             intensity: 1.0,
         }
@@ -431,84 +397,9 @@ mod tests {
         assert!(lit(&upright, 10, 13) && !lit(&upright, 13, 10), "a quarter turn later it stands up");
     }
 
-    /// The brightest pixel, as (column, row) — where the figure is.
-    fn brightest(frame: &Frame) -> (usize, usize) {
-        let mut best = (0usize, 0u8);
-        for i in 0..COLUMNS * ROWS {
-            let value = frame.get(i).unwrap().r;
-            if value > best.1 {
-                best = (i, value);
-            }
-        }
-        (best.0 / ROWS, best.0 % ROWS)
-    }
-
-    fn lit_pixels(frame: &Frame) -> usize {
-        (0..COLUMNS * ROWS).filter(|i| frame.get(*i).unwrap().r > 0).count()
-    }
-
     #[test]
-    fn a_figure_travels_across_the_rig() {
-        let mut effect = shape(ShapeKind::Ring, 2);
-        effect.size = 0.15;
-        effect.center_x = 0.2;
-        effect.drift_x = 0.1;
-
-        let (start, _) = brightest(&render(&mut effect, 0.0));
-        let (later, _) = brightest(&render(&mut effect, 3.0));
-        assert!(later > start, "the figure should have moved along the rig: {start} then {later}");
-    }
-
-    #[test]
-    fn a_figure_travels_up_the_bars() {
-        let mut effect = shape(ShapeKind::Ring, 2);
-        effect.size = 0.15;
-        effect.center_y = 0.2;
-        effect.drift_y = 0.1;
-
-        let (_, start) = brightest(&render(&mut effect, 0.0));
-        let (_, later) = brightest(&render(&mut effect, 3.0));
-        assert!(later > start, "the figure should have climbed: {start} then {later}");
-    }
-
-    #[test]
-    fn without_wrapping_a_figure_leaves_and_stays_gone() {
-        let mut effect = shape(ShapeKind::Ring, 2);
-        effect.size = 0.15;
-        effect.drift_x = 0.5;
-        assert_eq!(lit_pixels(&render(&mut effect, 10.0)), 0, "it should be long gone");
-    }
-
-    #[test]
-    fn wrapping_brings_it_back_in_the_other_side() {
-        let mut effect = shape(ShapeKind::Ring, 2);
-        effect.size = 0.15;
-        effect.drift_x = 0.5;
-        effect.wrap = true;
-        assert!(lit_pixels(&render(&mut effect, 10.0)) > 0, "a wrapping figure should still be on the rig");
-    }
-
-    #[test]
-    fn a_wrapping_figure_crossing_the_edge_is_drawn_on_both_sides() {
-        // The point of measuring the short way round: at the seam the figure
-        // is half off one end and half onto the other, not missing.
-        let mut effect = shape(ShapeKind::Ring, 2);
-        effect.size = 0.15;
-        effect.thickness = 0.1;
-        effect.center_x = 0.0;
-        effect.wrap = true;
-        let frame = render(&mut effect, 0.0);
-
-        let left_end = (0..ROWS).any(|row| frame.get(row).unwrap().r > 0);
-        let right_end = (0..ROWS).any(|row| frame.get((COLUMNS - 1) * ROWS + row).unwrap().r > 0);
-        assert!(left_end && right_end, "the figure should straddle the seam: {left_end} / {right_end}");
-    }
-
-    #[test]
-    fn a_still_figure_is_unchanged_by_the_travel_controls() {
+    fn a_figure_with_no_speed_never_moves() {
         let mut effect = shape(ShapeKind::Star, 6);
-        let early = render(&mut effect, 0.0);
-        let later = render(&mut effect, 8.0);
-        assert_eq!(early, later, "no speed and no drift means nothing moves");
+        assert_eq!(render(&mut effect, 0.0), render(&mut effect, 8.0));
     }
 }
