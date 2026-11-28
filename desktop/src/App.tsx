@@ -27,6 +27,10 @@ const DEFAULT_SIDEBAR_WIDTH = 420;
 const MIN_SIDEBAR_WIDTH = 300;
 const WORKBENCH_WIDTH_KEY = "kiwi-light.workbenchWidth";
 const WORKBENCH_OPEN_KEY = "kiwi-light.workbenchOpen";
+// The output node rarely moves, so the target is remembered between launches
+// instead of falling back to a placeholder the operator has to retype.
+const TARGET_IP_KEY = "kiwi-light.targetIp";
+const PROTOCOL_KEY = "kiwi-light.protocol";
 const MIN_WORKBENCH_WIDTH = 280;
 const MAX_WORKBENCH_WIDTH = 620;
 const MAX_SIDEBAR_WIDTH = 760;
@@ -82,8 +86,10 @@ function App() {
 
   const [mode, setMode] = useState<EngineMode>("simulation");
   const [blackout, setBlackoutState] = useState(false);
-  const [targetIp, setTargetIp] = useState("2.0.0.1");
-  const [protocol, setProtocol] = useState<"artnet" | "sacn">("artnet");
+  const [targetIp, setTargetIp] = useState(() => localStorage.getItem(TARGET_IP_KEY) ?? "2.0.0.1");
+  const [protocol, setProtocol] = useState<"artnet" | "sacn">(() =>
+    localStorage.getItem(PROTOCOL_KEY) === "sacn" ? "sacn" : "artnet",
+  );
   const [networkError, setNetworkError] = useState<string[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
   const [view, setView] = useState<"2d" | "grid" | "3d">("3d");
@@ -186,6 +192,14 @@ function App() {
   useEffect(() => {
     localStorage.setItem(WORKBENCH_OPEN_KEY, workbenchOpen ? "open" : "closed");
   }, [workbenchOpen]);
+
+  useEffect(() => {
+    localStorage.setItem(TARGET_IP_KEY, targetIp.trim());
+  }, [targetIp]);
+
+  useEffect(() => {
+    localStorage.setItem(PROTOCOL_KEY, protocol);
+  }, [protocol]);
 
   // Reloaded on entering the tab: a sequence renamed or deleted in the Shows
   // tab would otherwise leave stale names in the dropdown.
@@ -385,7 +399,7 @@ function App() {
   async function handleArm() {
     setNetworkError([]);
     try {
-      await invoke("arm", { ip: targetIp, protocol });
+      await invoke("arm", { ip: targetIp.trim(), protocol });
       setMode("armed");
     } catch (err) {
       setNetworkError(err as string[]);
