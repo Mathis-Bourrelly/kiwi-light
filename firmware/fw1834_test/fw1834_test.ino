@@ -24,7 +24,9 @@
 #include <Adafruit_NeoPixel.h>
 
 const uint8_t DATA_PIN = 6;
-const uint16_t PIXELS = 10;  // one bar
+// Enough for 10 chained bars of 10 pixels. Each bar keeps the first pixels it
+// receives and passes the rest on, so a shorter chain just drops the excess.
+const uint16_t PIXELS = 100;
 const uint8_t LEVEL = 120;   // 0..255
 
 Adafruit_NeoPixel bar(PIXELS, DATA_PIN, NEO_RGBW + NEO_KHZ800);
