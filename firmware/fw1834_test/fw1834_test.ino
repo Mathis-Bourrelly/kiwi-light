@@ -1,9 +1,10 @@
 // FW1834 bench test for an Arduino Nano.
 //
 // Drives one bar directly, without the Art-Net controller, to tell whether
-// the bars light at all. Vendor sheets describe the FW1834 as SK6812 RGBW
-// compatible (800 kHz, one G R B W quadruplet per pixel, no header), so this
-// uses the Adafruit NeoPixel library rather than hand-written timing.
+// the bars light at all. The FW1834 takes the SK6812 RGBW protocol (800 kHz,
+// no header); on the Ledsune bars the bytes go R G B W, which a fresh bar
+// confirmed. This uses the Adafruit NeoPixel library rather than hand-written
+// timing.
 // Install it once from the Arduino IDE: Tools > Manage Libraries >
 // "Adafruit NeoPixel".
 //
@@ -26,7 +27,7 @@ const uint8_t DATA_PIN = 6;
 const uint16_t PIXELS = 10;  // one bar
 const uint8_t LEVEL = 120;   // 0..255
 
-Adafruit_NeoPixel bar(PIXELS, DATA_PIN, NEO_GRBW + NEO_KHZ800);
+Adafruit_NeoPixel bar(PIXELS, DATA_PIN, NEO_RGBW + NEO_KHZ800);
 
 struct Step {
   const char *name;
