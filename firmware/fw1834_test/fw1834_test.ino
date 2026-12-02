@@ -11,6 +11,10 @@
 // one second each; the built-in LED "L" toggles on each step, and the serial
 // monitor (115200 baud) names the colour being sent.
 //
+// Frames are sent back to back rather than once per step: a single frame
+// lasts 0.4 ms, which a multimeter cannot see, while a continuous stream
+// reads as roughly 1 V on D6 and on the data pad.
+//
 // Wiring: D6 -> 330 ohm resistor -> bar data (green wire)
 //         Nano GND -> bar GND (black wire)
 // The bar keeps its 24 V from its own supply. Never bring 24 V to the Nano;
@@ -46,14 +50,17 @@ void setup() {
 }
 
 void loop() {
-  static uint8_t step = 0;
+  static int8_t shown = -1;
+  const uint8_t count = sizeof(STEPS) / sizeof(STEPS[0]);
+  const uint8_t step = (millis() / 1000) % count;
   const Step &s = STEPS[step];
+
+  if (step != shown) {
+    shown = step;
+    digitalWrite(LED_BUILTIN, step % 2 ? HIGH : LOW);
+    Serial.println(s.name);
+  }
 
   bar.fill(bar.Color(s.r, s.g, s.b, s.w));
   bar.show();
-  digitalWrite(LED_BUILTIN, step % 2 ? HIGH : LOW);
-  Serial.println(s.name);
-
-  step = (step + 1) % (sizeof(STEPS) / sizeof(STEPS[0]));
-  delay(1000);
 }
