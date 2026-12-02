@@ -1,86 +1,59 @@
-// FW1834 / TM1814 bench test for an Arduino Nano (ATmega328P, 16 MHz).
+// FW1834 bench test for an Arduino Nano.
 //
 // Drives one bar directly, without the Art-Net controller, to tell whether
-// the bars light at all with their chip's own protocol. Each frame is the
-// 8-byte current setting (4 bytes, then the same 4 inverted) followed by one
-// W, R, G, B quadruplet per pixel.
+// the bars light at all. Vendor sheets describe the FW1834 as SK6812 RGBW
+// compatible (800 kHz, one G R B W quadruplet per pixel, no header), so this
+// uses the Adafruit NeoPixel library rather than hand-written timing.
+// Install it once from the Arduino IDE: Tools > Manage Libraries >
+// "Adafruit NeoPixel".
 //
-// Which polarity these chips expect is not known, so the sketch switches
-// between the two every 5 s:
-//   built-in LED "L" off -> normal polarity (line idles low, like WS2811)
-//   built-in LED "L" on  -> inverted polarity (line idles high)
-// The serial monitor (115200 baud) prints the same.
+// The whole bar steps through red, green, blue, white and all four together,
+// one second each; the built-in LED "L" toggles on each step, and the serial
+// monitor (115200 baud) names the colour being sent.
 //
 // Wiring: D6 -> 330 ohm resistor -> bar data (green wire)
 //         Nano GND -> bar GND (black wire)
 // The bar keeps its 24 V from its own supply. Never bring 24 V to the Nano;
 // the Nano is powered by USB.
 
-const uint8_t DATA_BIT = 6;          // D6 is bit 6 of PORTD
-const uint8_t PIXELS = 10;           // one bar
-const uint8_t CURRENT = 0x1F;        // FW1834 current setting, 0..63
-const uint8_t LEVEL = 120;           // 0..255, same on W, R, G and B
-const unsigned long PHASE_MS = 5000; // time spent on each polarity
+#include <Adafruit_NeoPixel.h>
 
-uint8_t frame[8 + PIXELS * 4];
+const uint8_t DATA_PIN = 6;
+const uint16_t PIXELS = 10;  // one bar
+const uint8_t LEVEL = 120;   // 0..255
 
-// One bit takes 20 cycles at 16 MHz (1.25 us). The line goes active, then
-// falls back after about 6 cycles (375 ns) for a 0 or 12 cycles (750 ns)
-// for a 1. The bit test (sbrs + out) costs 2 cycles whichever way it goes.
-#define SEND_BIT(n)                     \
-  PORTD = active;                       \
-  __builtin_avr_delay_cycles(4);        \
-  if (!(b & (1 << (n)))) PORTD = idle;  \
-  __builtin_avr_delay_cycles(5);        \
-  PORTD = idle;                         \
-  __builtin_avr_delay_cycles(7);
+Adafruit_NeoPixel bar(PIXELS, DATA_PIN, NEO_GRBW + NEO_KHZ800);
 
-uint8_t idleLevel(bool inverted) {
-  const uint8_t mask = 1 << DATA_BIT;
-  return inverted ? (PORTD | mask) : (PORTD & ~mask);
-}
+struct Step {
+  const char *name;
+  uint8_t r, g, b, w;
+};
 
-void sendFrame(bool inverted) {
-  const uint8_t idle = idleLevel(inverted);
-  const uint8_t active = idle ^ (1 << DATA_BIT);
-  const uint8_t sreg = SREG;
-  cli();
-  for (uint8_t i = 0; i < sizeof(frame); i++) {
-    const uint8_t b = frame[i];
-    SEND_BIT(7) SEND_BIT(6) SEND_BIT(5) SEND_BIT(4)
-    SEND_BIT(3) SEND_BIT(2) SEND_BIT(1) SEND_BIT(0)
-  }
-  SREG = sreg;
-  delayMicroseconds(500);  // the line rests idle so the chips latch
-}
+const Step STEPS[] = {
+  {"rouge", LEVEL, 0, 0, 0},
+  {"vert", 0, LEVEL, 0, 0},
+  {"bleu", 0, 0, LEVEL, 0},
+  {"blanc (W)", 0, 0, 0, LEVEL},
+  {"tout", LEVEL, LEVEL, LEVEL, LEVEL},
+};
 
 void setup() {
-  pinMode(6, OUTPUT);
   pinMode(LED_BUILTIN, OUTPUT);
   Serial.begin(115200);
-
-  for (uint8_t i = 0; i < 4; i++) {
-    frame[i] = CURRENT & 0x3F;
-    frame[i + 4] = ~frame[i];
-  }
-  for (uint8_t i = 8; i < sizeof(frame); i++) frame[i] = LEVEL;
-
-  Serial.println(F("FW1834 test: polarity switches every 5 s"));
+  bar.begin();
+  bar.show();
+  Serial.println(F("FW1834 test: rouge, vert, bleu, blanc, tout - 1 s chacun"));
 }
 
 void loop() {
-  static int8_t current = -1;
-  const bool inverted = (millis() / PHASE_MS) % 2;
+  static uint8_t step = 0;
+  const Step &s = STEPS[step];
 
-  if (current != inverted) {
-    current = inverted;
-    PORTD = idleLevel(inverted);
-    delay(2);  // a long idle before the first frame of this polarity
-    digitalWrite(LED_BUILTIN, inverted ? HIGH : LOW);
-    Serial.println(inverted ? F("polarite INVERSEE (LED L allumee)")
-                            : F("polarite NORMALE (LED L eteinte)"));
-  }
+  bar.fill(bar.Color(s.r, s.g, s.b, s.w));
+  bar.show();
+  digitalWrite(LED_BUILTIN, step % 2 ? HIGH : LOW);
+  Serial.println(s.name);
 
-  sendFrame(inverted);
-  delay(20);
+  step = (step + 1) % (sizeof(STEPS) / sizeof(STEPS[0]));
+  delay(1000);
 }
