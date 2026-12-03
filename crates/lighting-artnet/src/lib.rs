@@ -28,6 +28,23 @@ pub fn encode_art_dmx(universe: u16, sequence: u8, physical: u8, data: &[u8]) ->
     packet
 }
 
+/// Opens the sending socket the way the Art-Net spec asks: from port 6454,
+/// on the local address that routes to the node. Some nodes ignore packets
+/// from any other port (a Clen CL-104PS stays on "??" otherwise), and with
+/// several link-local adapters an unbound socket may not leave through the
+/// one the node is on. Falls back to any free port if 6454 is taken, by a
+/// test script or another Art-Net program.
+fn bind_source(target_ip: Ipv4Addr) -> io::Result<UdpSocket> {
+    let local_ip = UdpSocket::bind(("0.0.0.0", 0))
+        .and_then(|probe| {
+            probe.connect((target_ip, PORT))?;
+            probe.local_addr()
+        })
+        .map(|address| address.ip())
+        .unwrap_or(Ipv4Addr::UNSPECIFIED.into());
+    UdpSocket::bind((local_ip, PORT)).or_else(|_| UdpSocket::bind((local_ip, 0)))
+}
+
 /// Sends ArtDMX packets to a fixed destination over UDP.
 pub struct ArtNetSender {
     socket: UdpSocket,
@@ -41,12 +58,18 @@ impl ArtNetSender {
     }
 
     pub fn with_port(target_ip: Ipv4Addr, port: u16) -> io::Result<Self> {
-        let socket = UdpSocket::bind(("0.0.0.0", 0))?;
+        let socket = bind_source(target_ip)?;
         Ok(Self { socket, target: (target_ip, port), sequence: 1 })
     }
 
+    /// Sends one universe, padded with zeros to a full 512 channels: some
+    /// nodes drop shorter ArtDMX packets, and the channels past the rig are
+    /// black either way.
     pub fn send_universe(&mut self, universe: u16, data: &[u8]) -> io::Result<()> {
-        let packet = encode_art_dmx(universe, self.sequence, 0, data);
+        let mut channels = [0u8; 512];
+        let len = data.len().min(512);
+        channels[..len].copy_from_slice(&data[..len]);
+        let packet = encode_art_dmx(universe, self.sequence, 0, &channels);
         self.socket.send_to(&packet, self.target)?;
         self.sequence = if self.sequence >= 255 { 1 } else { self.sequence + 1 };
         Ok(())
@@ -97,5 +120,7 @@ mod tests {
         assert_eq!(&received[0..8], b"Art-Net\0");
         assert_eq!(received[14], 3);
         assert_eq!(&received[18..22], &[10, 20, 30, 40]);
+        assert_eq!(received.len(), 18 + 512, "a short universe goes out padded to 512 channels");
+        assert!(received[22..].iter().all(|&channel| channel == 0));
     }
 }
