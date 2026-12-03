@@ -14,6 +14,9 @@ pub enum Ending {
     /// Falls back to a named cue, so a sequence can end by handing the rig back
     /// to the show's idle state.
     GoToCue { name: String },
+    /// Back to a step other than the first: an intro that plays once, then a
+    /// loop of the rest. What a wire back into the middle of a node graph is.
+    LoopFrom { step: usize },
 }
 
 /// One step of a sequence: a cue, plus how long to stay on it.
@@ -31,11 +34,28 @@ pub struct Step {
     /// sequence that runs itself up to a point and then holds for the operator.
     #[serde(default)]
     pub hold_seconds: Option<f64>,
+    /// A length in beats of the show's tempo instead, so the step follows the
+    /// music when the tempo changes. Wins over `hold_seconds` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_beats: Option<f64>,
 }
 
 impl Step {
     pub fn new(cue: Cue, hold_seconds: Option<f64>) -> Self {
-        Self { cue, hold_seconds }
+        Self { cue, hold_seconds, hold_beats: None }
+    }
+
+    /// A step that lasts a number of beats rather than seconds.
+    pub fn in_beats(cue: Cue, beats: f64) -> Self {
+        Self { cue, hold_seconds: None, hold_beats: Some(beats) }
+    }
+
+    /// How long the step lasts at this tempo, in seconds; `None` waits for GO.
+    pub fn hold_at(&self, bpm: f64) -> Option<f64> {
+        match self.hold_beats.filter(|beats| *beats > 0.0) {
+            Some(beats) if bpm > 0.0 => Some(beats * 60.0 / bpm),
+            _ => self.hold(),
+        }
     }
 
     /// A hold of zero or less would spin the player, so it counts as "no wait
@@ -51,11 +71,16 @@ pub struct Sequence {
     pub name: String,
     pub steps: Vec<Step>,
     pub ending: Ending,
+    /// The node graph this sequence was built from in the node editor, kept
+    /// as the editor wrote it. The engine never reads it: it plays `steps`,
+    /// which the editor compiles from the graph on every change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<serde_json::Value>,
 }
 
 impl Sequence {
     pub fn new(name: impl Into<String>, steps: Vec<Step>, ending: Ending) -> Self {
-        Self { name: name.into(), steps, ending }
+        Self { name: name.into(), steps, ending, graph: None }
     }
 
     pub fn total_seconds(&self) -> Option<f64> {
@@ -88,6 +113,22 @@ mod tests {
             serde_json::from_value(json!({ "name": "hold", "effect": { "effect": "solid" }, "transition": { "type": "cut" } }))
                 .unwrap();
         assert_eq!(decoded.hold(), None);
+    }
+
+    #[test]
+    fn a_step_in_beats_follows_the_tempo() {
+        let mut beats = step("drop", Some(10.0));
+        beats.hold_beats = Some(8.0);
+        assert_eq!(beats.hold_at(120.0), Some(4.0));
+        assert_eq!(beats.hold_at(60.0), Some(8.0));
+        assert_eq!(step("plain", Some(3.0)).hold_at(120.0), Some(3.0));
+    }
+
+    #[test]
+    fn a_sequence_without_a_graph_saves_without_one() {
+        let encoded = serde_json::to_value(Sequence::new("s", vec![step("a", Some(1.0))], Ending::Loop)).unwrap();
+        assert!(encoded.get("graph").is_none());
+        assert!(encoded["steps"][0].get("hold_beats").is_none());
     }
 
     #[test]

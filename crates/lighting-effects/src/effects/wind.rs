@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     fn ctx_at(time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels: 41, time_seconds, frame_index: 0, seed: 13 }
+        RenderContext { total_pixels: 41, time_seconds, frame_index: 0, seed: 13, beat: 0.0 }
     }
 
     fn wind() -> Wind {

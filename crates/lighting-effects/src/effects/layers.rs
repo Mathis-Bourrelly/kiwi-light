@@ -145,7 +145,7 @@ mod tests {
     use crate::effects::Solid;
 
     fn ctx() -> RenderContext {
-        RenderContext { total_pixels: 4, time_seconds: 0.0, frame_index: 0, seed: 0 }
+        RenderContext { total_pixels: 4, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }
     }
 
     fn solid(color: Pixel) -> Box<dyn Effect + Send> {

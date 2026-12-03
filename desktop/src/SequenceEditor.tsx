@@ -1,17 +1,31 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
 import { defaultParamsFor, effectLabel, effectsByCategory } from "./effectDefaults";
 import EffectThumbnail from "./EffectThumbnail";
 import Panel from "./Panel";
 import ParamsForm from "./ParamsForm";
 import { useLivePreview } from "./livePreview";
+import { SEQUENCES_CHANGED } from "./nodes/NodeEditor";
 
 type EffectSpec = { effect: string; params: Record<string, unknown> };
 type Transition = { type: "cut" } | { type: "fade"; duration_seconds: number };
-type Step = { name: string; effect: EffectSpec; transition: Transition; hold_seconds: number | null };
-type Ending = { type: "loop" } | { type: "hold_last" } | { type: "go_to_cue"; name: string };
-type Sequence = { name: string; steps: Step[]; ending: Ending };
+type Step = {
+  name: string;
+  effect: EffectSpec;
+  transition: Transition;
+  hold_seconds: number | null;
+  hold_beats?: number | null;
+};
+type Ending =
+  | { type: "loop" }
+  | { type: "hold_last" }
+  | { type: "go_to_cue"; name: string }
+  | { type: "loop_from"; step: number };
+/// `graph` is set on shows built in the Nodes window: they are edited there,
+/// and only played from here.
+type Sequence = { name: string; steps: Step[]; ending: Ending; graph?: unknown };
 /// Anything that can become a step: a preset, or a bare effect.
 type Look = { name: string; effect: EffectSpec };
 
@@ -70,7 +84,7 @@ function nextHold(hold: number | null): number | null {
 }
 
 function nextEnding(ending: Ending, cues: string[]): Ending {
-  if (ending.type === "loop") return { type: "hold_last" };
+  if (ending.type === "loop" || ending.type === "loop_from") return { type: "hold_last" };
   if (ending.type === "hold_last") return cues.length > 0 ? { type: "go_to_cue", name: cues[0] } : { type: "loop" };
   const at = cues.indexOf(ending.name);
   return at >= 0 && at + 1 < cues.length ? { type: "go_to_cue", name: cues[at + 1] } : { type: "loop" };
@@ -79,14 +93,16 @@ function nextEnding(ending: Ending, cues: string[]): Ending {
 function endingLabel(ending: Ending): string {
   if (ending.type === "loop") return "↺ Back to the start";
   if (ending.type === "hold_last") return "■ Hold the last look";
+  if (ending.type === "loop_from") return `↺ Back to look ${ending.step + 1}`;
   return `→ Cue "${ending.name}"`;
 }
 
-/// Total run time, or null as soon as one step waits for a GO.
+/// Total run time, or null as soon as one step waits for a GO or is counted
+/// in beats (its length then depends on the tempo).
 function totalSeconds(sequence: Sequence): number | null {
   let total = 0;
   for (const step of sequence.steps) {
-    if (step.hold_seconds === null) return null;
+    if (step.hold_beats != null || step.hold_seconds === null) return null;
     total += step.hold_seconds;
   }
   return total;
@@ -130,6 +146,8 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
   const flowRef = useRef<HTMLDivElement | null>(null);
+  const openIndexRef = useRef<number | null>(null);
+  openIndexRef.current = openIndex;
   const draftRef = useRef<Sequence | null>(null);
   draftRef.current = draft;
   const saveTimer = useRef<number | null>(null);
@@ -174,6 +192,19 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
     loadLooks();
   }, [presetsVersion]);
 
+  // The Nodes window edits shows too: follow its changes.
+  useEffect(() => {
+    const unlisten = listen(SEQUENCES_CHANGED, async () => {
+      const loaded = await invoke<Sequence[]>("get_sequences");
+      setSequences(loaded);
+      const index = openIndexRef.current;
+      if (index !== null && loaded[index] && !pendingSave.current) setDraft(structuredClone(loaded[index]));
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, []);
+
   // Follows a show somebody else started too — from OBS, or from GO.
   useEffect(() => {
     const timer = window.setInterval(async () => {
@@ -195,6 +226,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
       sequence: { ...pending.sequence, name: savedName(pending.sequence) },
     });
     onChanged();
+    emit(SEQUENCES_CHANGED);
   }
 
   function edit(next: Sequence) {
@@ -222,6 +254,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
     setSequences(loaded);
     openFrom(loaded, loaded.length - 1);
     onChanged();
+    emit(SEQUENCES_CHANGED);
   }
 
   async function play(index: number) {
@@ -239,6 +272,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
     await flushSave();
     await invoke("duplicate_sequence", { index });
     setSequences(await invoke<Sequence[]>("get_sequences"));
+    emit(SEQUENCES_CHANGED);
   }
 
   async function remove(index: number) {
@@ -250,6 +284,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
     if (openIndex === index) openFrom(loaded, loaded.length > 0 ? Math.min(index, loaded.length - 1) : null);
     else if (openIndex !== null && openIndex > index) setOpenIndex(openIndex - 1);
     onChanged();
+    emit(SEQUENCES_CHANGED);
   }
 
   // ----------------------------------------------------------------- steps
@@ -286,6 +321,8 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
       createShow([stepFrom(look)]);
       return;
     }
+    // A node show is changed in the Nodes window, or the two would disagree.
+    if (current.graph) return;
     const steps = [...current.steps];
     const index = at ?? steps.length;
     steps.splice(index, 0, stepFrom(look));
@@ -331,7 +368,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
   /// pointer is not over the column, or a node would not move.
   function dropIndexAt(x: number, y: number, source: DragSource): number | null {
     const flow = flowRef.current;
-    if (!flow) return null;
+    if (!flow || draftRef.current?.graph) return null;
     const box = flow.getBoundingClientRect();
     if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
 
@@ -454,6 +491,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
               onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
               placeholder="Show name"
               title="Give it the name of an OBS scene and that scene starts it"
+              readOnly={!!draft.graph}
             />
             <div className="show-head-row">
               {isRunning ? (
@@ -473,6 +511,24 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
             </div>
           </div>
 
+          {draft.graph ? (
+            <div className="show-flow" ref={flowRef}>
+              <div className="flow-empty">
+                <p>This show is built with nodes.</p>
+                <button className="btn-primary" onClick={() => invoke("open_node_editor")}>
+                  ◆ Open in Nodes
+                </button>
+                <ol className="node-show-steps">
+                  {draft.steps.map((step, index) => (
+                    <li key={index}>
+                      <EffectThumbnail effect={step.effect.effect} params={step.effect.params} />
+                      <span>{step.name}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          ) : (
           <div className={`show-flow${drag ? " receiving" : ""}`} ref={flowRef}>
             <div className="flow-terminal">● Start</div>
 
@@ -517,7 +573,11 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
                         onClick={() => patchStep(index, { hold_seconds: nextHold(step.hold_seconds) })}
                         title="How long it stays — click to change. GO waits for the operator."
                       >
-                        {step.hold_seconds === null ? "⏸ GO" : `⏱ ${describe(step.hold_seconds)}`}
+                        {step.hold_beats != null
+                          ? `⏱ ${step.hold_beats} beats`
+                          : step.hold_seconds === null
+                            ? "⏸ GO"
+                            : `⏱ ${describe(step.hold_seconds)}`}
                       </button>
                       <span className="flow-node-tools">
                         <button onPointerDown={keepPress} onClick={() => duplicateStep(index)} title="Duplicate">
@@ -596,6 +656,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
               {endingLabel(draft.ending)}
             </button>
           </div>
+          )}
         </>
       )}
     </div>
@@ -619,6 +680,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
                   />
                   <span className="cue-editor-name">
                     {playing && "▶ "}
+                    {sequence.graph ? "◆ " : ""}
                     {sequence.name}
                   </span>
                   <span className="cue-editor-meta">

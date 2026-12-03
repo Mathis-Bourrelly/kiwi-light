@@ -104,7 +104,7 @@ mod tests {
     }
 
     fn ctx_at(time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels: SIZE * SIZE, time_seconds, frame_index: 0, seed: 0 }
+        RenderContext { total_pixels: SIZE * SIZE, time_seconds, frame_index: 0, seed: 0, beat: 0.0 }
     }
 
     fn spiral() -> Spiral {

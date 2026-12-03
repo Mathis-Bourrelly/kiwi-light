@@ -12,6 +12,9 @@ import ShowFiles from "./ShowFiles";
 import SettingsModal from "./SettingsModal";
 import Rig2D from "./Rig2D";
 import RigGrid from "./RigGrid";
+import TempoBar from "./TempoBar";
+import { listen } from "@tauri-apps/api/event";
+import { PRESETS_CHANGED } from "./nodes/NodeEditor";
 import logo from "./assets/kiwi_light.svg";
 import {
   formatKeyCode,
@@ -128,6 +131,13 @@ function App() {
   const [showDock, setShowDock] = useState<HTMLDivElement | null>(null);
   const [workbenchDirty, setWorkbenchDirty] = useState(false);
   const [presetsVersion, setPresetsVersion] = useState(0);
+  // A preset saved in the Nodes window shows up here too.
+  useEffect(() => {
+    const unlisten = listen(PRESETS_CHANGED, () => setPresetsVersion((version) => version + 1));
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, []);
   const [sequenceNames, setSequenceNames] = useState<string[]>([]);
   const [cues, setCues] = useState<string[]>([]);
   const [currentCue, setCurrentCue] = useState<number>(0);
@@ -598,9 +608,15 @@ function App() {
           />
           <span className="toolbar-value">{Math.round(master * 100)}%</span>
         </div>
-        <button className={blackout ? "btn btn-danger active" : "btn btn-danger"} onClick={toggleBlackout}>
-          ■ BLACKOUT
-        </button>
+        <div className="toolbar-group">
+          <TempoBar compact />
+          <button className="btn nodes-open" onClick={() => invoke("open_node_editor")} title="Open the node editor in its own window">
+            ◆ Nodes
+          </button>
+          <button className={blackout ? "btn btn-danger active" : "btn btn-danger"} onClick={toggleBlackout}>
+            ■ BLACKOUT
+          </button>
+        </div>
       </div>
 
       <div className="workspace">

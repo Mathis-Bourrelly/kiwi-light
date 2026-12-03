@@ -1,0 +1,877 @@
+/* The Nodes window: a darker, denser "post-production" look — near-black
+   chrome, a dotted canvas, compact uppercase labels and one warm accent —
+   in the spirit of a grading suite's node page. Everything is scoped under
+   .ne-root, and the main window's variables are redefined here so shared
+   pieces (the parameter form) take the same dark tones. */
+
+.ne-root {
+  --bg: #0d0e10;
+  --bg-elevated: #131417;
+  --bg-panel: #17181c;
+  --bg-input: #1f2126;
+  --bg-hover: #23262c;
+  --bg-active: #2b2f37;
+  --border: #25272d;
+  --border-soft: rgba(255, 255, 255, 0.04);
+  --fg: #d6d8dc;
+  --fg-muted: #8b9099;
+  --fg-faint: #5b616b;
+  --accent: #ff8a3d;
+  --accent-strong: #e8762b;
+  --accent-strong-hover: #ff9a52;
+
+  --ne-look: #f2b544;
+  --ne-flow: #5cc8ff;
+  --ne-live: #46e07a;
+  --ne-warn: #ffb648;
+  --ne-danger: #ff5a5f;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+.ne-root input,
+.ne-root button {
+  font-family: inherit;
+}
+
+.ne-root button {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  border-radius: 4px;
+}
+
+.ne-root button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: #3a3e47;
+}
+
+.ne-root button:disabled {
+  opacity: 0.4;
+}
+
+.ne-root input {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  border-radius: 4px;
+}
+
+.ne-root input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* ---------- top bar ---------- */
+
+.ne-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 46px;
+  padding: 0 12px;
+  background: linear-gradient(#16171b, #111215);
+  border-bottom: 1px solid #000;
+  box-shadow: 0 1px 0 var(--border-soft);
+}
+
+.ne-brand {
+  flex: none;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--fg-muted);
+}
+
+.ne-brand b {
+  color: var(--fg);
+}
+
+.ne-brand i {
+  margin-left: 6px;
+  padding: 2px 6px;
+  font-style: normal;
+  font-weight: 700;
+  color: #111;
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+.ne-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ne-root .ne-tab {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  border-radius: 4px;
+}
+
+.ne-root .ne-tab.on {
+  color: var(--fg);
+  background: var(--bg-input);
+  border-color: var(--border);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.ne-root .ne-tab.live {
+  color: var(--ne-live);
+}
+
+.ne-root .ne-tab-new {
+  font-size: 14px;
+  padding: 3px 10px;
+}
+
+.ne-transport {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ne-root .ne-btn {
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.ne-root .ne-play {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #111;
+}
+
+.ne-root .ne-play:hover:not(:disabled) {
+  background: var(--accent-strong-hover);
+  border-color: var(--accent-strong-hover);
+}
+
+.ne-root .ne-stop {
+  border-color: var(--ne-danger);
+  color: var(--ne-danger);
+}
+
+.ne-root .ne-btn.danger:hover {
+  border-color: var(--ne-danger);
+  color: var(--ne-danger);
+}
+
+/* ---------- tempo ---------- */
+
+.tempo-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tempo-lights {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.tempo-light {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #5cc8ff;
+  box-shadow: 0 0 8px #5cc8ff;
+}
+
+.tempo-light.one {
+  background: #ff8a3d;
+  box-shadow: 0 0 8px #ff8a3d;
+}
+
+.tempo-bpm {
+  width: 58px;
+  padding: 3px 6px;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.tempo-unit {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--fg-faint, #6b6b6b);
+}
+
+.tempo-bar button {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.tempo-bar .tempo-tap {
+  padding: 4px 14px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.tempo-bar .tempo-tap:active {
+  background: #ff8a3d;
+  color: #111;
+}
+
+/* ---------- three columns ---------- */
+
+.ne-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ne-library,
+.ne-inspector {
+  flex: none;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  scrollbar-width: thin;
+  scrollbar-color: #2b2e35 transparent;
+}
+
+.ne-library {
+  width: 248px;
+  padding: 10px;
+  border-right: 1px solid #000;
+}
+
+.ne-inspector {
+  width: 330px;
+  border-left: 1px solid #000;
+}
+
+.ne-section-title {
+  margin: 14px 0 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+
+.ne-section-title:first-child {
+  margin-top: 2px;
+}
+
+.ne-group {
+  margin: 10px 0 4px;
+  font-size: 10px;
+  color: var(--fg-muted);
+}
+
+.ne-hint {
+  margin: 6px 0;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.ne-input {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+/* ---------- library tiles ---------- */
+
+.ne-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.ne-tiles.small {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.ne-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.ne-tile:hover {
+  border-color: var(--accent);
+}
+
+.ne-tile .effect-thumb {
+  height: 28px;
+  border-radius: 3px;
+}
+
+.ne-tile-name {
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-tiles.small .ne-tile {
+  flex-direction: row;
+  align-items: center;
+  padding: 6px;
+}
+
+.ne-tile-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ne-kind, var(--fg-muted));
+}
+
+/* ---------- stage ---------- */
+
+.ne-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ne-canvas {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  cursor: default;
+  background-color: #0b0c0e;
+  background-image:
+    radial-gradient(circle, #23262c 1px, transparent 1.2px),
+    linear-gradient(#14161a 1px, transparent 1px),
+    linear-gradient(90deg, #14161a 1px, transparent 1px);
+  touch-action: none;
+}
+
+.ne-canvas.receiving {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ne-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.ne-wires {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ne-wire {
+  fill: none;
+  stroke-width: 2.2;
+  pointer-events: none;
+}
+
+.ne-wire.look {
+  stroke: var(--ne-look);
+  opacity: 0.85;
+}
+
+.ne-wire.flow {
+  stroke: var(--ne-flow);
+  stroke-width: 2.6;
+  stroke-dasharray: 9 5;
+}
+
+.ne-wire.flow.live {
+  stroke: var(--ne-live);
+  animation: ne-flow 0.6s linear infinite;
+}
+
+.ne-wire.selected {
+  stroke: #ffffff;
+  opacity: 1;
+}
+
+.ne-wire.pending {
+  opacity: 0.7;
+  stroke-dasharray: 4 4;
+}
+
+.ne-wire-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+@keyframes ne-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+/* ---------- nodes ---------- */
+
+.ne-node {
+  --ne-kind: #8b9099;
+  position: absolute;
+  box-sizing: border-box;
+  background: linear-gradient(#202228, #1a1c21);
+  border: 1px solid #2c2f36;
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 0 1px #000;
+  cursor: grab;
+}
+
+.ne-kind-effect { --ne-kind: #3ec1b5; }
+.ne-kind-mix { --ne-kind: #a77bff; }
+.ne-kind-beat { --ne-kind: #ff4f8b; }
+.ne-kind-start { --ne-kind: #46e07a; }
+.ne-kind-step { --ne-kind: #5c9dff; }
+.ne-kind-cue { --ne-kind: #ff6b57; }
+
+.ne-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 8px 22px rgba(0, 0, 0, 0.6);
+}
+
+.ne-node.playing {
+  border-color: var(--ne-live);
+  box-shadow: 0 0 0 1px var(--ne-live), 0 0 22px rgba(70, 224, 122, 0.35);
+}
+
+.ne-node.problem .ne-node-head::after {
+  content: "▲";
+  position: absolute;
+  right: 8px;
+  top: 7px;
+  font-size: 9px;
+  color: var(--ne-warn);
+}
+
+.ne-node-head {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 0 22px 0 10px;
+  line-height: 28px;
+  border-bottom: 1px solid #111216;
+  border-radius: 7px 7px 0 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ne-kind) 18%, transparent), transparent 70%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ne-node-accent {
+  align-self: center;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--ne-kind);
+  box-shadow: 0 0 6px var(--ne-kind);
+}
+
+.ne-node-title {
+  font-weight: 700;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ne-node-sub {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ne-port-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  font-size: 10px;
+  color: var(--fg-muted);
+}
+
+.ne-port-row.in {
+  padding-left: 12px;
+}
+
+.ne-port-row.out {
+  justify-content: flex-end;
+  padding-right: 12px;
+}
+
+.ne-port {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #0d0e10;
+  border: 2px solid;
+  pointer-events: auto;
+  cursor: crosshair;
+  transition: transform 0.08s;
+}
+
+.ne-port.in {
+  left: -6px;
+}
+
+.ne-port.out {
+  right: -6px;
+}
+
+.ne-port.look {
+  border-color: var(--ne-look);
+}
+
+.ne-port.flow {
+  border-color: var(--ne-flow);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.ne-port.plugged.look {
+  background: var(--ne-look);
+}
+
+.ne-port.plugged.flow {
+  background: var(--ne-flow);
+}
+
+.ne-port:hover {
+  transform: scale(1.35);
+}
+
+.ne-port.flow:hover {
+  transform: rotate(45deg) scale(1.35);
+}
+
+/* While a wire is drawn, the ports it could plug into light up. */
+.ne-canvas.connecting-look.from-out .ne-port.look.in,
+.ne-canvas.connecting-look.from-in .ne-port.look.out,
+.ne-canvas.connecting-flow.from-out .ne-port.flow.in,
+.ne-canvas.connecting-flow.from-in .ne-port.flow.out {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15), 0 0 10px currentColor;
+  background: #fff;
+}
+
+.ne-node-summary {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  height: 20px;
+  line-height: 20px;
+  font-size: 10.5px;
+  color: #a9c7ff;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+}
+
+.ne-node-thumb {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #000;
+  border: 1px solid #0a0a0c;
+  display: grid;
+  place-items: center;
+  color: var(--fg-faint);
+  font-size: 10px;
+}
+
+.ne-node-thumb .effect-thumb {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.ne-node-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--ne-live);
+  box-shadow: 0 0 6px var(--ne-live);
+}
+
+.ne-banner,
+.ne-toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.ne-banner {
+  top: 12px;
+  background: rgba(92, 200, 255, 0.1);
+  border: 1px solid rgba(92, 200, 255, 0.35);
+  color: #a9dcff;
+}
+
+.ne-toast {
+  bottom: 16px;
+  background: #24262c;
+  border: 1px solid var(--accent);
+  color: var(--fg);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.ne-empty {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: var(--fg-muted);
+  background: #0b0c0e;
+}
+
+.ne-status {
+  flex: none;
+  display: flex;
+  gap: 18px;
+  height: 24px;
+  padding: 0 12px;
+  align-items: center;
+  font-size: 10.5px;
+  color: var(--fg-faint);
+  background: #101114;
+  border-top: 1px solid #000;
+}
+
+.ne-status .ok {
+  color: var(--ne-live);
+}
+
+.ne-status .warn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ne-warn);
+}
+
+.ne-status .ok {
+  flex: 1;
+}
+
+.ne-zoom {
+  cursor: pointer;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+}
+
+/* ---------- inspector ---------- */
+
+.ne-inspector-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  user-select: text;
+}
+
+.ne-inspector-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ne-viewer {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid #000;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.ne-viewer .effect-thumb {
+  width: 100%;
+  height: 96px;
+  border-radius: 0;
+}
+
+.ne-viewer .ne-btn {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 3px 8px;
+  background: rgba(13, 14, 16, 0.8);
+}
+
+.ne-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.ne-root .ne-chip {
+  padding: 4px 9px;
+  font-size: 11px;
+  border-radius: 999px;
+  color: var(--fg-muted);
+}
+
+.ne-root .ne-chip.on {
+  color: #111;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.ne-slider {
+  display: grid;
+  grid-template-columns: 56px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.ne-slider input {
+  accent-color: var(--accent);
+}
+
+.ne-value {
+  text-align: right;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  color: var(--fg);
+}
+
+.ne-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.ne-field .ne-input {
+  width: 90px;
+}
+
+.ne-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ne-row .ne-input {
+  flex: 1;
+}
+
+.ne-node-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ne-ok {
+  margin: 0;
+  color: var(--ne-live);
+}
+
+.ne-root .ne-problem {
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--ne-warn);
+  background: rgba(255, 182, 72, 0.06);
+  border-color: rgba(255, 182, 72, 0.25);
+}
+
+.ne-help {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* The parameter form from the main window, in this window's tones. */
+.ne-inspector .params-form {
+  margin-top: 4px;
+}
+
+.ne-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 4px;
+  transform: translate(-30%, -50%);
+  background: #202228;
+  border: 1px solid var(--accent, #ff8a3d);
+  border-radius: 6px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
+  color: #d6d8dc;
+  font: 600 12px "Segoe UI", sans-serif;
+}
+
+.ne-ghost .effect-thumb {
+  width: 54px;
+  height: 22px;
+}
+
+body.ne-grabbing,
+body.ne-grabbing * {
+  cursor: grabbing !important;
+}
+
+.ne-tile-step { --ne-kind: #5c9dff; }
+.ne-tile-cue { --ne-kind: #ff6b57; }
+.ne-tile-start { --ne-kind: #46e07a; }
+.ne-tile-mix { --ne-kind: #a77bff; }
+.ne-tile-beat { --ne-kind: #ff4f8b; }

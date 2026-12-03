@@ -199,6 +199,64 @@ pub fn duplicate_preset(state: State<SharedEngine>, index: usize) -> bool {
     true
 }
 
+/// The tempo as the UI needs it to blink in time: the beat count is read
+/// together with the tempo, so the window can run the count on by itself
+/// between two reads.
+#[derive(Serialize)]
+pub struct TempoInfo {
+    pub bpm: f64,
+    pub beat: f64,
+}
+
+fn tempo_of(engine: &crate::engine::EngineState) -> TempoInfo {
+    TempoInfo { bpm: engine.timeline.bpm(), beat: engine.timeline.beat() }
+}
+
+#[tauri::command]
+pub fn get_tempo(state: State<SharedEngine>) -> TempoInfo {
+    tempo_of(&state.lock().unwrap())
+}
+
+#[tauri::command]
+pub fn set_bpm(state: State<SharedEngine>, bpm: f64) -> TempoInfo {
+    let mut engine = state.lock().unwrap();
+    engine.timeline.set_bpm(bpm);
+    tempo_of(&engine)
+}
+
+#[tauri::command]
+pub fn tap_tempo(state: State<SharedEngine>) -> TempoInfo {
+    let mut engine = state.lock().unwrap();
+    engine.timeline.tap_tempo();
+    tempo_of(&engine)
+}
+
+#[tauri::command]
+pub fn resync_beat(state: State<SharedEngine>) -> TempoInfo {
+    let mut engine = state.lock().unwrap();
+    engine.timeline.resync_beat();
+    tempo_of(&engine)
+}
+
+/// Opens the node editor in a window of its own, or brings it forward if it
+/// is already open. Async: on Windows a window built from a synchronous
+/// command deadlocks the webview.
+#[tauri::command]
+pub async fn open_node_editor(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("nodes") {
+        let _ = window.unminimize();
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "nodes", tauri::WebviewUrl::App("index.html".into()))
+        .title("Kiwi Light — Nodes")
+        .inner_size(1600.0, 940.0)
+        .min_inner_size(1100.0, 650.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn get_frame(state: State<SharedEngine>) -> Vec<Pixel> {
     let mut engine = state.lock().unwrap();

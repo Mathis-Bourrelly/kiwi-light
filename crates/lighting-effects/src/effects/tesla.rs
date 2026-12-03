@@ -141,7 +141,7 @@ mod tests {
     use lighting_core::Rig;
 
     fn ctx_at(time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels: 80, time_seconds, frame_index: 0, seed: 51 }
+        RenderContext { total_pixels: 80, time_seconds, frame_index: 0, seed: 51, beat: 0.0 }
     }
 
     fn tesla() -> Tesla {

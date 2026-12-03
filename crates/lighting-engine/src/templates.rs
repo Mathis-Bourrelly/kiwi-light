@@ -310,6 +310,7 @@ mod tests {
                     time_seconds: step as f64 * 0.37,
                     frame_index: step,
                     seed: 0x5EED,
+                    beat: step as f64 * 0.74,
                 };
                 let mut frame = Frame::black(grid.len());
                 effect.render(&ctx, &mut frame);

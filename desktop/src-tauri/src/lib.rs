@@ -81,6 +81,11 @@ pub fn run() {
             commands::export_show_file,
             commands::open_show_file,
             commands::get_version_info,
+            commands::get_tempo,
+            commands::set_bpm,
+            commands::tap_tempo,
+            commands::resync_beat,
+            commands::open_node_editor,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

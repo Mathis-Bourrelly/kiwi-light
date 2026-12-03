@@ -109,7 +109,7 @@ mod tests {
     use super::*;
 
     fn ctx_at(time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels: 60, time_seconds, frame_index: 0, seed: 61 }
+        RenderContext { total_pixels: 60, time_seconds, frame_index: 0, seed: 61, beat: 0.0 }
     }
 
     fn glitch() -> Glitch {

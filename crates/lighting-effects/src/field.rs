@@ -49,7 +49,7 @@ mod tests {
     use super::*;
 
     fn ctx(total_pixels: usize) -> RenderContext {
-        RenderContext { total_pixels, time_seconds: 0.0, frame_index: 0, seed: 0 }
+        RenderContext { total_pixels, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }
     }
 
     fn grid(columns: usize, rows: usize) -> Vec<GridCell> {
