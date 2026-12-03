@@ -1883,3 +1883,32 @@ details[open] summary {
   font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
   font-size: 11px;
 }
+
+.pixel-test-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.pixel-test-label {
+  width: 3.5em;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+}
+
+.pixel-test-value {
+  min-width: 4.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pixel-test-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  font-size: 12px;
+}

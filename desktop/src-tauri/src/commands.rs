@@ -8,7 +8,9 @@ use serde_json::Value;
 use serde_json::json;
 use tauri::State;
 
-use crate::engine::{effect_names, Diagnostics, EngineMode, ImportReport, OutputProtocol, SharedEngine, OSC_PORT};
+use crate::engine::{
+    effect_names, Diagnostics, EngineMode, ImportReport, OutputProtocol, PixelTest, SharedEngine, OSC_PORT,
+};
 
 #[derive(Serialize)]
 pub struct PatchInfo {
@@ -245,10 +247,11 @@ pub struct BarLayout {
     pub y: f32,
     pub z: f32,
     pub rotation: f32,
+    pub reversed: bool,
 }
 
 fn bar_layout(bar: &lighting_core::Bar) -> BarLayout {
-    BarLayout { x: bar.x, y: bar.y, z: bar.z, rotation: bar.rotation }
+    BarLayout { x: bar.x, y: bar.y, z: bar.z, rotation: bar.rotation, reversed: bar.reversed }
 }
 
 #[tauri::command]
@@ -266,6 +269,36 @@ pub fn reset_bar_layout(state: State<SharedEngine>) -> Vec<BarLayout> {
     let mut engine = state.lock().unwrap();
     engine.reset_bar_layout();
     engine.rig.bars.iter().map(bar_layout).collect()
+}
+
+#[tauri::command]
+pub fn set_bar_reversed(state: State<SharedEngine>, index: usize, reversed: bool) -> Vec<BarLayout> {
+    let mut engine = state.lock().unwrap();
+    engine.set_bar_reversed(index, reversed);
+    engine.rig.bars.iter().map(bar_layout).collect()
+}
+
+fn test_color(name: &str) -> Result<Pixel, String> {
+    match name {
+        "white" => Ok(Pixel::new(255, 255, 255, 255)),
+        "red" => Ok(Pixel::new(255, 0, 0, 0)),
+        "green" => Ok(Pixel::new(0, 255, 0, 0)),
+        "blue" => Ok(Pixel::new(0, 0, 255, 0)),
+        "w" => Ok(Pixel::new(0, 0, 0, 255)),
+        other => Err(format!("unknown test color: {other}")),
+    }
+}
+
+/// `pixel` counts from the bar's base; leave it out to light the whole bar.
+#[tauri::command]
+pub fn set_pixel_test(state: State<SharedEngine>, bar: usize, pixel: Option<usize>, color: String) -> Result<(), String> {
+    let color = test_color(&color)?;
+    state.lock().unwrap().set_pixel_test(Some(PixelTest { bar, pixel, color }))
+}
+
+#[tauri::command]
+pub fn clear_pixel_test(state: State<SharedEngine>) {
+    let _ = state.lock().unwrap().set_pixel_test(None);
 }
 
 #[tauri::command]

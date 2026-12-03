@@ -4,6 +4,7 @@ import Simulator3D from "./Simulator3D";
 import CueEditor from "./CueEditor";
 import EffectLibrary from "./EffectLibrary";
 import Panel from "./Panel";
+import PixelTestPanel from "./PixelTestPanel";
 import Workbench, { WorkbenchLoad } from "./Workbench";
 import SequenceEditor from "./SequenceEditor";
 import ShowFiles from "./ShowFiles";
@@ -105,7 +106,7 @@ type SceneBinding = { scene: string; sequence: string };
 /// the last two.
 type VersionInfo = { version: string; built_at: string; commit: string };
 type SequenceSummary = { name: string };
-type BarPosition = { x: number; y: number; z: number; rotation: number };
+type BarPosition = { x: number; y: number; z: number; rotation: number; reversed: boolean };
 
 function App() {
   const [patch, setPatch] = useState<PatchInfo | null>(null);
@@ -474,7 +475,12 @@ function App() {
   // Properties panel.
   async function updateBarTransform(index: number, x: number, y: number, z: number, rotation: number) {
     await invoke("set_bar_position", { index, x, y, z, rotation });
-    setBarLayout((prev) => prev.map((pos, i) => (i === index ? { x, y, z, rotation } : pos)));
+    setBarLayout((prev) => prev.map((pos, i) => (i === index ? { ...pos, x, y, z, rotation } : pos)));
+  }
+
+  async function setBarReversed(index: number, reversed: boolean) {
+    const layout = await invoke<BarPosition[]>("set_bar_reversed", { index, reversed });
+    setBarLayout(layout);
   }
 
   async function resetLayout() {
@@ -661,6 +667,7 @@ function App() {
                         <span className="cue-editor-name">Bar {index + 1}</span>
                         <span className="cue-editor-meta">
                           {pos.y > 0.001 ? `stacked +${pos.y.toFixed(2)}m` : "on stand"}
+                          {pos.reversed && " · reversed"}
                         </span>
                         <button
                           className="outliner-remove"
@@ -738,6 +745,14 @@ function App() {
                           }}
                         />
                       </label>
+                      <label className="object-property">
+                        <span>Fed from the top</span>
+                        <input
+                          type="checkbox"
+                          checked={barLayout[selectedBar].reversed}
+                          onChange={(e) => setBarReversed(selectedBar, e.currentTarget.checked)}
+                        />
+                      </label>
                     </div>
                     </div>
                     <p className="hint">
@@ -745,6 +760,17 @@ function App() {
                       fixture — same X/Z as the bar underneath.
                     </p>
                   </Panel>
+                )}
+
+                {patch && barLayout.length > 0 && (
+                  <PixelTestPanel
+                    barCount={barLayout.length}
+                    pixelsPerBar={patch.pixels_per_bar}
+                    bar={Math.min(selectedBar ?? 0, barLayout.length - 1)}
+                    onSelectBar={setSelectedBar}
+                    reversed={barLayout[Math.min(selectedBar ?? 0, barLayout.length - 1)].reversed}
+                    onReversedChange={setBarReversed}
+                  />
                 )}
               </>
             )}

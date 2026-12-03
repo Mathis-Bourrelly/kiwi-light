@@ -141,7 +141,20 @@ pub struct EngineState {
     /// Which OBS scene starts which sequence. Empty is the normal case: a
     /// scene finds a sequence of the same name without any binding.
     pub bindings: Vec<SceneBinding>,
+    /// While set, the frame is this single test pattern instead of the show.
+    /// Never saved: it is a bench tool, and a show reopened later must play.
+    pub pixel_test: Option<PixelTest>,
     output: Option<Box<dyn OutputBackend + Send>>,
+}
+
+/// Lights one LED of one bar, or the whole bar, to check how the rig is
+/// patched and cabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelTest {
+    pub bar: usize,
+    /// Counted from the bar's base; `None` lights the whole bar.
+    pub pixel: Option<usize>,
+    pub color: Pixel,
 }
 
 /// What an import actually did. Counts rather than a bare "ok" because
@@ -199,6 +212,7 @@ impl EngineState {
             sequences: show.sequences,
             show_path: path,
             bindings: show.bindings,
+            pixel_test: None,
             output: None,
         }
     }
@@ -500,9 +514,52 @@ impl EngineState {
         if self.blackout {
             return Frame::black(self.rig.total_pixels());
         }
+        if let Some(test) = self.pixel_test {
+            let mut frame = self.pixel_test_frame(test);
+            apply_master(&mut frame, self.master);
+            return frame;
+        }
         let mut frame = self.timeline.render_frame();
         apply_master(&mut frame, self.master);
         self.rig.apply_spatial_order(&frame)
+    }
+
+    /// Already in patch order: the test names a physical bar and LED, so the
+    /// spatial reordering effects go through must not move it.
+    fn pixel_test_frame(&self, test: PixelTest) -> Frame {
+        let mut frame = Frame::black(self.rig.total_pixels());
+        let (Some(offset), Some(bar)) = (self.rig.bar_offset(test.bar), self.rig.bars.get(test.bar)) else {
+            return frame;
+        };
+        let pixels = match test.pixel {
+            Some(pixel) => pixel..pixel + 1,
+            None => 0..bar.pixel_count,
+        };
+        for pixel in pixels.filter(|&pixel| pixel < bar.pixel_count) {
+            let _ = frame.set(offset + pixel, test.color);
+        }
+        frame
+    }
+
+    pub fn set_pixel_test(&mut self, test: Option<PixelTest>) -> Result<(), String> {
+        if let Some(test) = test {
+            let Some(bar) = self.rig.bars.get(test.bar) else {
+                return Err(format!("there is no bar {}", test.bar + 1));
+            };
+            if test.pixel.is_some_and(|pixel| pixel >= bar.pixel_count) {
+                return Err(format!("bar {} has only {} LEDs", test.bar + 1, bar.pixel_count));
+            }
+        }
+        self.pixel_test = test;
+        Ok(())
+    }
+
+    pub fn set_bar_reversed(&mut self, index: usize, reversed: bool) -> bool {
+        let changed = self.rig.set_bar_reversed(index, reversed);
+        if changed {
+            self.persist_show();
+        }
+        changed
     }
 
     pub fn run_preflight(&self) -> Vec<String> {
@@ -595,7 +652,8 @@ pub fn spawn_output_worker(state: SharedEngine) {
             last_tick = tick_start;
 
             let frame = engine.render_display_frame();
-            let universes = frame_to_universes(&frame, &engine.patch);
+            let wired = engine.rig.to_wire_order(&frame);
+            let universes = frame_to_universes(&wired, &engine.patch);
             let send_result = match engine.output.as_mut() {
                 Some(output) => output.send_frame(&universes),
                 None => Ok(()),
@@ -778,6 +836,66 @@ mod tests {
 
         let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
         assert_eq!(reloaded.patch.first_universe, 0);
+    }
+
+    fn lit(frame: &Frame) -> Vec<usize> {
+        (0..frame.len()).filter(|&index| frame.get(index).is_some_and(|pixel| *pixel != Pixel::BLACK)).collect()
+    }
+
+    #[test]
+    fn a_pixel_test_lights_one_led_of_one_bar_and_nothing_else() {
+        let (_dir, mut state) = engine();
+        state.set_pixels_per_bar(10).unwrap();
+        let red = Pixel::new(255, 0, 0, 0);
+
+        state.set_pixel_test(Some(PixelTest { bar: 2, pixel: Some(3), color: red })).unwrap();
+        let frame = state.render_display_frame();
+
+        assert_eq!(lit(&frame), vec![23]);
+        assert_eq!(frame.get(23), Some(&red));
+    }
+
+    #[test]
+    fn a_whole_bar_test_lights_that_bar_only() {
+        let (_dir, mut state) = engine();
+        state.set_pixels_per_bar(10).unwrap();
+
+        state.set_pixel_test(Some(PixelTest { bar: 1, pixel: None, color: Pixel::new(0, 0, 0, 255) })).unwrap();
+
+        assert_eq!(lit(&state.render_display_frame()), (10..20).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_pixel_test_past_the_end_of_a_bar_is_refused() {
+        let (_dir, mut state) = engine();
+        state.set_pixels_per_bar(10).unwrap();
+        let white = Pixel::new(255, 255, 255, 255);
+
+        assert!(state.set_pixel_test(Some(PixelTest { bar: 0, pixel: Some(10), color: white })).is_err());
+        assert!(state.set_pixel_test(Some(PixelTest { bar: 99, pixel: None, color: white })).is_err());
+        assert_eq!(state.pixel_test, None);
+    }
+
+    #[test]
+    fn a_reversed_bar_puts_its_base_led_last_on_the_wire() {
+        let (_dir, mut state) = engine();
+        state.set_pixels_per_bar(10).unwrap();
+        state.set_bar_reversed(0, true);
+        state.set_pixel_test(Some(PixelTest { bar: 0, pixel: Some(0), color: Pixel::new(255, 0, 0, 0) })).unwrap();
+
+        let frame = state.render_display_frame();
+        assert_eq!(lit(&frame), vec![0], "the views still show the base LED");
+        assert_eq!(lit(&state.rig.to_wire_order(&frame)), vec![9], "the wire carries it to the far end");
+    }
+
+    #[test]
+    fn a_reversed_bar_is_kept_in_the_saved_show() {
+        let (dir, mut state) = engine();
+        state.set_bar_reversed(1, true);
+
+        let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
+        assert!(reloaded.rig.bars[1].reversed);
+        assert!(!reloaded.rig.bars[0].reversed);
     }
 
     #[test]

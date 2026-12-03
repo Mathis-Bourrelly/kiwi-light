@@ -22,6 +22,11 @@ pub struct Bar {
     pub y: f32,
     #[serde(default)]
     pub rotation: f32,
+    /// The data enters this bar at its top rather than its base, as happens
+    /// when a chain runs up one bar and down the next. Only the wiring order
+    /// changes: effects and views still treat pixel 0 as the base.
+    #[serde(default)]
+    pub reversed: bool,
 }
 
 /// The physical rig: an ordered collection of bars.
@@ -64,7 +69,7 @@ impl Rig {
         let bars = (1..=bar_count)
             .map(|id| {
                 let x = (id as f32 - (bar_count as f32 + 1.0) / 2.0) * DEFAULT_BAR_SPACING;
-                Bar { id, pixel_count: pixels_per_bar, x, z: 0.0, y: 0.0, rotation: 0.0 }
+                Bar { id, pixel_count: pixels_per_bar, x, z: 0.0, y: 0.0, rotation: 0.0, reversed: false }
             })
             .collect();
         Self { bars }
@@ -92,7 +97,7 @@ impl Rig {
     pub fn add_bar(&mut self, pixels_per_bar: usize) {
         let x = self.bars.iter().map(|bar| bar.x).fold(f32::NEG_INFINITY, f32::max);
         let x = if x.is_finite() { x + DEFAULT_BAR_SPACING } else { 0.0 };
-        self.bars.push(Bar { id: 0, pixel_count: pixels_per_bar, x, z: 0.0, y: 0.0, rotation: 0.0 });
+        self.bars.push(Bar { id: 0, pixel_count: pixels_per_bar, x, z: 0.0, y: 0.0, rotation: 0.0, reversed: false });
         self.renumber();
     }
 
@@ -111,6 +116,42 @@ impl Rig {
         for (index, bar) in self.bars.iter_mut().enumerate() {
             bar.id = index as u32 + 1;
         }
+    }
+
+    pub fn set_bar_reversed(&mut self, index: usize, reversed: bool) -> bool {
+        match self.bars.get_mut(index) {
+            Some(bar) => {
+                bar.reversed = reversed;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Where a bar's first pixel sits in a frame in patch order.
+    pub fn bar_offset(&self, index: usize) -> Option<usize> {
+        (index < self.bars.len()).then(|| self.bars[..index].iter().map(|bar| bar.pixel_count).sum())
+    }
+
+    /// Turns a frame in patch order, where each bar starts at its base, into
+    /// the order the pixels sit on the wire: a reversed bar is flipped end to
+    /// end. Applied last, just before output, so nothing upstream needs to
+    /// know how the bars were cabled.
+    pub fn to_wire_order(&self, frame: &Frame) -> Frame {
+        let mut wired = frame.clone();
+        let mut offset = 0;
+        for bar in &self.bars {
+            if bar.reversed {
+                for pixel in 0..bar.pixel_count {
+                    let source = offset + bar.pixel_count - 1 - pixel;
+                    if let Some(value) = frame.get(source).copied() {
+                        let _ = wired.set(offset + pixel, value);
+                    }
+                }
+            }
+            offset += bar.pixel_count;
+        }
+        wired
     }
 
     pub fn set_bar_transform(&mut self, index: usize, x: f32, y: f32, z: f32, rotation: f32) -> bool {
@@ -234,6 +275,47 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Pixel;
+
+    fn numbered(count: usize) -> Frame {
+        let mut frame = Frame::black(count);
+        for index in 0..count {
+            frame.set(index, Pixel::new(index as u8, 0, 0, 0)).unwrap();
+        }
+        frame
+    }
+
+    fn reds(frame: &Frame) -> Vec<u8> {
+        frame.iter().map(|pixel| pixel.r).collect()
+    }
+
+    #[test]
+    fn wire_order_flips_only_the_reversed_bars() {
+        let mut rig = Rig::uniform(3, 3);
+        rig.set_bar_reversed(1, true);
+        assert_eq!(reds(&rig.to_wire_order(&numbered(9))), vec![0, 1, 2, 5, 4, 3, 6, 7, 8]);
+    }
+
+    #[test]
+    fn wire_order_leaves_an_unreversed_rig_alone() {
+        let rig = Rig::uniform(2, 4);
+        assert_eq!(rig.to_wire_order(&numbered(8)), numbered(8));
+    }
+
+    #[test]
+    fn bar_offsets_count_the_pixels_before_each_bar() {
+        let rig = Rig::uniform(3, 10);
+        assert_eq!(rig.bar_offset(0), Some(0));
+        assert_eq!(rig.bar_offset(2), Some(20));
+        assert_eq!(rig.bar_offset(3), None);
+    }
+
+    #[test]
+    fn a_bar_saved_without_a_direction_is_not_reversed() {
+        let json = r#"{"id":1,"pixel_count":10,"x":0.0,"z":0.0}"#;
+        let bar: Bar = serde_json::from_str(json).unwrap();
+        assert!(!bar.reversed);
+    }
 
     #[test]
     fn uniform_rig_matches_initial_hardware() {
