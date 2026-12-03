@@ -2,6 +2,7 @@ mod bundle;
 mod cue;
 mod effect_spec;
 mod modulate;
+mod tempo_sync;
 mod preset;
 mod sequence;
 mod show;

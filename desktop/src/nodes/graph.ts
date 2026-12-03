@@ -13,7 +13,7 @@
 // The engine never sees the graph: the editor compiles it on every change
 // and stores it beside the compiled steps, to reopen it.
 
-import { defaultParamsFor, effectLabel, paramMetaFor, rangeFor } from "../effectDefaults";
+import { defaultParamsFor, effectLabel, paramMetaFor, rangeFor, TEMPO_KEYS } from "../effectDefaults";
 
 export type Blend = "add" | "lighten" | "over" | "multiply";
 export type PortType = "look" | "value";
@@ -154,7 +154,11 @@ export function paramPorts(node: GNode): PortDef[] {
   const d = node.data;
   if (d.kind === "effect") {
     const params = { ...defaultParamsFor(d.effect), ...d.params };
-    return Object.entries(params).flatMap(([key, value]): PortDef[] =>
+    // Held to the tempo, its own speed does nothing: the beats it takes do.
+    const synced = typeof params.sync === "number" && params.sync > 0;
+    return Object.entries(params)
+      .filter(([key]) => !(synced && TEMPO_KEYS.includes(key)))
+      .flatMap(([key, value]): PortDef[] =>
       typeof value === "number"
         ? [{ id: `p:${key}`, type: "value" as const, label: paramMetaFor(key).label, valueType: "number" as const }]
         : isColor(value)

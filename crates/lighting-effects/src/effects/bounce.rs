@@ -23,13 +23,19 @@ pub struct Bounce {
     /// Extra falloff beyond `width`, as a fraction of the rig.
     pub tail: f32,
     pub intensity: f32,
+    /// 0 sweeps at an even pace; 1 slows into each end and pushes off again,
+    /// so on the beat the head lands and bounces.
+    pub ease: f32,
 }
 
 impl Effect for Bounce {
     fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
         // A triangle over one cycle: 0 -> 1 -> 0, which is the turn-around.
         let phase = (ctx.time_seconds as f32 * self.speed).rem_euclid(1.0);
-        let head = 1.0 - (2.0 * phase - 1.0).abs();
+        let linear = 1.0 - (2.0 * phase - 1.0).abs();
+        let smooth = linear * linear * (3.0 - 2.0 * linear);
+        let ease = self.ease.clamp(0.0, 1.0);
+        let head = linear + (smooth - linear) * ease;
         let half_width = self.width.max(0.0) / 2.0;
 
         for i in 0..frame.len() {
@@ -57,6 +63,7 @@ impl Effect for Bounce {
             "width": self.width,
             "tail": self.tail,
             "intensity": self.intensity,
+            "ease": self.ease,
         })
     }
 }
@@ -79,6 +86,7 @@ mod tests {
             width: 0.02,
             tail: 0.1,
             intensity: 1.0,
+            ease: 0.0,
         }
     }
 

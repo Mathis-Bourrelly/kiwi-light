@@ -932,8 +932,11 @@ export default function NodeEditor() {
   function subtitle(n: GNode): string {
     const d = n.data;
     switch (d.kind) {
-      case "effect":
-        return effectLabel(d.effect) === d.name ? "" : effectLabel(d.effect);
+      case "effect": {
+        const label = effectLabel(d.effect) === d.name ? "" : effectLabel(d.effect);
+        const sync = typeof d.params.sync === "number" && d.params.sync > 0 ? `♩ ${everyLabel(d.params.sync)}` : "";
+        return [label, sync].filter(Boolean).join(" · ");
+      }
       case "mix":
         return `${BLENDS.find((b) => b.value === d.blend)?.label} · ${Math.round(d.opacity * 100)}%`;
       case "beat":

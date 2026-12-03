@@ -241,6 +241,15 @@ fn build_layers(params: &Value, grid: &[GridCell], depth: usize) -> Vec<Layer> {
 }
 
 pub(crate) fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Effect + Send> {
+    let effect = build_plain(spec, grid, depth);
+    // `sync` holds any moving effect to the tempo: one move every so many beats.
+    match spec.params.get("sync").and_then(Value::as_f64) {
+        Some(beats) if beats > 0.0 => crate::tempo_sync::TempoSynced::wrap(effect, beats, &spec.effect),
+        _ => effect,
+    }
+}
+
+fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Effect + Send> {
     let p = &spec.params;
     match spec.effect.as_str() {
         "solid" => Box::new(Solid {
@@ -373,6 +382,7 @@ pub(crate) fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize
             width: num(p, "width", 0.08),
             tail: num(p, "tail", 0.2),
             intensity: num(p, "intensity", 1.0),
+            ease: num(p, "ease", 0.0),
         }),
         "chase" => Box::new(Chase {
             track: track(p, grid, Axis::Rig),

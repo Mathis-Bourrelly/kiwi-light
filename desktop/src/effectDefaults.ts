@@ -133,7 +133,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     stagger: 0.0,
     intensity: 1.0,
   },
-  bounce: { color: { r: 255, g: 40, b: 0, w: 0 }, background: BLACK, speed: 0.5, width: 0.08, tail: 0.2, intensity: 1.0 },
+  bounce: { color: { r: 255, g: 40, b: 0, w: 0 }, background: BLACK, speed: 0.5, width: 0.08, tail: 0.2, ease: 0.6, intensity: 1.0 },
   chase: {
     axis: "rig",
     stagger: 0.0,
@@ -931,3 +931,59 @@ export const QUICK_COLORS: Array<{ name: string; r: number; g: number; b: number
   { name: "White", r: 255, g: 255, b: 255 },
   { name: "Black", r: 0, g: 0, b: 0 },
 ];
+
+Object.assign(PARAM_LIBRARY, {
+  sync: {
+    label: "On the beat",
+    description: "Holds the motion to the tempo: each move takes this many beats and starts on a beat. 0 lets it run on its own speed.",
+    unit: "beats",
+    min: 0,
+    max: 16,
+    step: 0.25,
+  },
+  ease: {
+    label: "Ease",
+    description: "0 sweeps at an even pace. Turned up, the head slows into each end and pushes off again: on the beat, it bounces.",
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+});
+
+/// The settings that make an effect move on its own clock; held to the
+/// tempo, the music sets them instead.
+export const TEMPO_KEYS = ["speed", "rate", "frequency"];
+
+/// Whether an effect moves, and so can be held to the tempo.
+export function followsTempo(effect: string): boolean {
+  const defaults = DEFAULT_PARAMS[effect];
+  return !!defaults && TEMPO_KEYS.some((key) => key in defaults);
+}
+
+/// What one move of an effect is, to say what "every N beats" means for it.
+export function tempoMove(effect: string): string {
+  switch (effect) {
+    case "bounce":
+      return "From one side to the other";
+    case "strobe":
+      return "A flash";
+    case "center_out":
+      return "A burst";
+    case "comet":
+    case "wave":
+    case "chase":
+    case "bar_chase":
+    case "beam":
+    case "wipe":
+      return "One pass";
+    case "pulse":
+    case "alternate":
+      return "One swing";
+    case "fireworks":
+    case "tesla":
+    case "shockwave":
+      return "A new one";
+    default:
+      return "One cycle";
+  }
+}
