@@ -143,6 +143,22 @@ export function isLook(kind: NodeKind) {
   return kind === "effect" || kind === "mix" || kind === "beat";
 }
 
+/// Effects whose two colours can each be a whole look instead: the effect
+/// then fades between the two looks, pixel by pixel, where it used to fade
+/// between the two colours.
+export const LOOK_SLOTS: Record<string, { key: string; label: string }[]> = {
+  noise: [
+    { key: "low", label: "Low" },
+    { key: "high", label: "High" },
+  ],
+};
+
+export function slotsOf(node: GNode) {
+  return node.data.kind === "effect" ? (LOOK_SLOTS[node.data.effect] ?? []) : [];
+}
+
+const WHITE: Color = { r: 255, g: 255, b: 255, w: 0 };
+
 /// An effect that draws a shape, which a colour can paint.
 export function isShape(node: GNode) {
   return node.data.kind === "effect" && !isColorEffect(node.data.effect) && !isComposite(node.data.effect);
@@ -204,12 +220,23 @@ export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | n
   // A shape takes its colour from whatever is plugged in here.
   const painted = isShape(node) && graph.wires.some((w) => w.to === node.id && w.toPort === "color");
   if (isShape(node)) inputs.push({ id: "color", type: "look", label: "Colour" });
+  const slots = slotsOf(node);
+  for (const slot of slots) inputs.push({ id: slot.key, type: "look", label: slot.label });
+  // A look input stands in for the colour of the same name: its row shows
+  // that colour while no look is plugged in, so the colour has no row of its
+  // own — unless a modifier drives it, or one is being wired.
+  const lookInputs = new Set(inputs.filter((i) => i.type === "look").map((i) => i.id));
   if (isLook(d.kind)) {
     outputs.push({ id: "look", type: "look", label: d.kind === "beat" ? "On beat" : "Look" });
     for (const port of paramPorts(node)) {
       const wired = graph.wires.some((w) => w.to === node.id && w.toPort === port.id);
       // Painted, a shape's own colours no longer show: only its brightness does.
       if (painted && port.valueType === "color" && !wired) continue;
+      const key = port.id.slice(2);
+      if (lookInputs.has(key) && !wired) {
+        const lookPlugged = graph.wires.some((w) => w.to === node.id && w.toPort === key);
+        if (lookPlugged || !(reveal === "any" || reveal === port.valueType)) continue;
+      }
       if (!node.folded || wired || reveal === "any" || reveal === port.valueType) inputs.push(port);
     }
   } else {
@@ -476,9 +503,9 @@ export function sourceOf(node: GNode): Record<string, unknown> | null {
 type Binding = { path: string; source: Record<string, unknown> };
 
 /// The node's driven parameters, each at the path `pathOf` gives it.
-function bindingsOf(graph: Graph, nodeId: string, pathOf: (key: string) => string): Binding[] {
+function bindingsOf(graph: Graph, nodeId: string, pathOf: (key: string) => string, keep: (key: string) => boolean = () => true): Binding[] {
   return graph.wires.flatMap((w) => {
-    if (w.to !== nodeId || !w.toPort.startsWith("p:")) return [];
+    if (w.to !== nodeId || !w.toPort.startsWith("p:") || !keep(w.toPort.slice(2))) return [];
     const modifier = graph.nodes.find((n) => n.id === w.from);
     const source = modifier ? sourceOf(modifier) : null;
     return source ? [{ path: pathOf(w.toPort.slice(2)), source }] : [];
@@ -501,6 +528,27 @@ export function lookSpec(graph: Graph, nodeId: string, problems: Problem[] = [],
   switch (d.kind) {
     case "effect":
     {
+      const slots = LOOK_SLOTS[d.effect] ?? [];
+      if (slots.some((s) => inputOf(graph, nodeId, s.key))) {
+        // Its cloud becomes a mask, white on black, that fades from the Low
+        // look to the High one. A side with no look plugged in is its colour.
+        const keys = slots.map((s) => s.key);
+        const side = (key: string) => {
+          const source = inputOf(graph, nodeId, key);
+          if (source) return lookSpec(graph, source.id, problems, inner);
+          const color = d.params[key] ?? defaultParamsFor(d.effect)[key] ?? BLACK;
+          return wrap({ effect: "solid", params: { color } }, bindingsOf(graph, nodeId, () => "/color", (k) => k === key));
+        };
+        const mask = wrap(
+          { effect: d.effect, params: { ...d.params, [keys[0]]: BLACK, [keys[1]]: WHITE, intensity: 1 } },
+          bindingsOf(graph, nodeId, (key) => `/${key}`, (k) => !keys.includes(k) && k !== "intensity"),
+        );
+        const intensity = typeof d.params.intensity === "number" ? d.params.intensity : 1;
+        return wrap(
+          { effect: "between", params: { mask, low: side(keys[0]), high: side(keys[1]), intensity } },
+          bindingsOf(graph, nodeId, () => "/intensity", (k) => k === "intensity"),
+        );
+      }
       const shape = wrap({ effect: d.effect, params: d.params }, bindingsOf(graph, nodeId, (key) => `/${key}`));
       const paint = inputOf(graph, nodeId, "color");
       return paint ? { effect: "paint", params: { shape, color: lookSpec(graph, paint.id, problems, inner) } } : shape;
@@ -620,7 +668,7 @@ export function compile(graph: Graph): Compiled {
 
 /// Effects that are made of other looks, and open into nodes.
 export function isComposite(effect: string) {
-  return effect === "layers" || effect === "beat" || effect === "modulate" || effect === "paint";
+  return effect === "layers" || effect === "beat" || effect === "modulate" || effect === "paint" || effect === "between";
 }
 
 type Target = { node: string; port: string } | null;
@@ -731,6 +779,28 @@ export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: numb
           return path.startsWith("/look/params/") ? child.resolve(path.slice("/look/params".length)) : null;
         },
       };
+    }
+
+    if (spec.effect === "between") {
+      const part = (key: string) => {
+        const look = (p[key] ?? {}) as Partial<EffectSpec>;
+        return { effect: typeof look.effect === "string" ? look.effect : "solid", params: (look.params ?? {}) as Record<string, unknown> };
+      };
+      const maskSpec = part("mask");
+      const mask = open(maskSpec, label, depth + 1);
+      const root = nodes.find((n) => n.id === mask.root);
+      const slots = root?.data.kind === "effect" ? (LOOK_SLOTS[root.data.effect] ?? []) : [];
+      if (root && root.data.kind === "effect" && slots.length === 2) {
+        const params = root.data.params;
+        params.intensity = num(p.intensity, 1);
+        for (const [i, key] of ["low", "high"].entries()) {
+          const look = part(key);
+          // A plain colour goes back into the setting; a look is its own node.
+          if (look.effect === "solid" && isColor(look.params.color)) params[slots[i].key] = look.params.color;
+          else wire(open(look, effectLabel(look.effect), depth + 1).root, "look", root.id, slots[i].key);
+        }
+      }
+      return mask;
     }
 
     if (spec.effect === "paint") {

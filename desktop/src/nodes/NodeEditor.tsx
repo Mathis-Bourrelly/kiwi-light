@@ -30,6 +30,7 @@ import {
   isComposite,
   isLook,
   isShape,
+  slotsOf,
   isModifier,
   lookSpec,
   makeNode,
@@ -1008,10 +1009,14 @@ export default function NodeEditor() {
     return null;
   }
 
-  /// The colour painting a shape, on its Colour row.
-  function paintReadout(n: GNode) {
-    const painter = inputOf(graph!, n.id, "color");
-    return painter ? <span className="ne-port-value painted">{displayName(painter)}</span> : <span className="ne-port-value">own</span>;
+  /// What feeds an effect's look input — a shape's Colour, a Noise's Low or
+  /// High — or what stands in while nothing does.
+  function slotReadout(n: GNode, port: string) {
+    const source = inputOf(graph!, n.id, port);
+    if (source) return <span className="ne-port-value painted">{displayName(source)}</span>;
+    const own = n.data.kind === "effect" ? paramValue(n, port) : undefined;
+    if (isColor(own)) return <span className="ne-swatch small" style={{ background: toHex(own) }} />;
+    return <span className="ne-port-value">own</span>;
   }
 
   function renderNode(n: GNode) {
@@ -1031,6 +1036,8 @@ export default function NodeEditor() {
     ].join(" ");
     const spec = look ? specOf(n.id) : null;
     const foldable = look && paramPorts(n).length > 0;
+    // An effect's look inputs: a shape's Colour, a Noise's Low and High.
+    const slot = (p: PortDef) => n.data.kind === "effect" && p.type === "look";
     const composite = n.data.kind === "effect" && isComposite(n.data.effect);
     const out = ports.outputs[0];
     const portProps = (p: PortDef, side: "in" | "out") => ({
@@ -1085,11 +1092,11 @@ export default function NodeEditor() {
           return (
             <div key={p.id} className="ne-port-row in" style={{ top: offset.y - PORT_ROW / 2, height: PORT_ROW }}>
               <span
-                className={`ne-port ${p.type} ${p.valueType ?? ""} in${p.id === "color" && isShape(n) ? " paint" : ""}${connected("in", p.id) ? " plugged" : ""}`}
+                className={`ne-port ${p.type} ${p.valueType ?? ""} in${slot(p) ? " paint" : ""}${connected("in", p.id) ? " plugged" : ""}`}
                 {...portProps(p, "in")}
               />
-              <span className={`ne-port-label${p.type === "value" ? " param" : ""}${p.id === "color" && isShape(n) ? " paint" : ""}`}>{p.label}</span>
-              {p.id === "color" && isShape(n) && paintReadout(n)}
+              <span className={`ne-port-label${p.type === "value" ? " param" : ""}${slot(p) ? " paint" : ""}`}>{p.label}</span>
+              {slot(p) && slotReadout(n, p.id)}
               {p.type === "value" && paramReadout(n, p)}
             </div>
           );
@@ -1208,7 +1215,7 @@ export default function NodeEditor() {
         })),
       };
       // A shape's Colour wants a colour first; any look can still paint it.
-      if (m.port === "color") sections.push(colours, already, presets, shapes, fresh);
+      if (from.data.kind === "effect") sections.push(colours, already, presets, shapes, fresh);
       else sections.push(already, fresh, presets, shapes, colours);
     }
 
@@ -1633,6 +1640,13 @@ export default function NodeEditor() {
             <p className="ne-hint">A shape. Plug a colour — Gradient, Rainbow, Plasma… — into its Colour input and it takes those colours.</p>
           );
         })()}
+
+        {d.kind === "effect" && slotsOf(n).length > 0 && (
+          <p className="ne-hint">
+            Plug a look into {slotsOf(n).map((s) => s.label).join(" or ")}: the cloud then fades between whole looks — a fire and a sea —
+            instead of two colours. A side left empty keeps its colour.
+          </p>
+        )}
 
         {d.kind === "effect" && isComposite(d.effect) && (
           <button className="ne-btn ne-open" onClick={() => openIntoNodes(n.id)}>

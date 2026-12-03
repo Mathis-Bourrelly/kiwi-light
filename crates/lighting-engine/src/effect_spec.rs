@@ -773,6 +773,24 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
                 Box::new(crate::modulate::Modulated::new(child, crate::modulate::parse_bindings(p), grid, depth))
             }
         }
+        // Two looks faded by a mask: built by the node editor.
+        "between" => {
+            let child = |key: &str| {
+                let spec = p.get(key).cloned().unwrap_or(Value::Null);
+                let name = spec.get("effect").and_then(Value::as_str).unwrap_or("solid").to_string();
+                EffectSpec::new(name, spec.get("params").cloned().unwrap_or(Value::Null))
+            };
+            if depth >= MAX_LAYER_DEPTH {
+                build_effect_at(&EffectSpec::new("solid", serde_json::json!({ "intensity": 0.0 })), grid, depth + 1)
+            } else {
+                Box::new(crate::paint::Between::new(
+                    build_effect_at(&child("mask"), grid, depth + 1),
+                    build_effect_at(&child("low"), grid, depth + 1),
+                    build_effect_at(&child("high"), grid, depth + 1),
+                    num(p, "intensity", 1.0),
+                ))
+            }
+        }
         // A shape painted with a colour effect: built by the node editor.
         "paint" => {
             let child = |key: &str| {
