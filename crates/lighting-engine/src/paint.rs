@@ -46,7 +46,8 @@ impl Effect for Paint {
         self.mask.blackout();
         self.fill.blackout();
         self.shape.render(ctx, &mut self.mask);
-        self.color.render(ctx, &mut self.fill);
+        // A colour laid by brightness reads the shape's light to pick its own.
+        self.color.render_lit(ctx, &self.mask, &mut self.fill);
         for i in 0..n {
             let (Some(mask), Some(fill)) = (self.mask.get(i), self.fill.get(i)) else { continue };
             let _ = frame.set(i, scaled(fill, level(mask)));

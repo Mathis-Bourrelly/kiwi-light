@@ -162,8 +162,9 @@ impl Modulated {
     }
 }
 
-impl Effect for Modulated {
-    fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
+impl Modulated {
+    /// The look as the driven values stand at this beat, rebuilt if they moved.
+    fn current(&mut self, ctx: &RenderContext) -> &mut Box<dyn Effect + Send> {
         let values: Vec<Value> = self.bindings.iter().map(|b| b.source.value_at(ctx.beat)).collect();
         if self.inner.is_none() || values != self.applied {
             let spec = EffectSpec::new(self.look.effect.clone(), self.params_with(&values));
@@ -172,9 +173,17 @@ impl Effect for Modulated {
             self.inner = Some(effect);
             self.applied = values;
         }
-        if let Some(inner) = self.inner.as_mut() {
-            inner.render(ctx, frame);
-        }
+        self.inner.as_mut().expect("built just above")
+    }
+}
+
+impl Effect for Modulated {
+    fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
+        self.current(ctx).render(ctx, frame);
+    }
+
+    fn render_lit(&mut self, ctx: &RenderContext, light: &Frame, frame: &mut Frame) {
+        self.current(ctx).render_lit(ctx, light, frame);
     }
 
     fn reset(&mut self) {

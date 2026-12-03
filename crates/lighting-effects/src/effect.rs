@@ -13,6 +13,14 @@ pub trait Effect {
     /// Renders this effect's contribution into `frame` for the given instant.
     fn render(&mut self, ctx: &RenderContext, frame: &mut Frame);
 
+    /// Renders with the light of a shape it colours at hand: `light` holds
+    /// that shape, pixel for pixel. Only a colour that reads brightness — a
+    /// gradient laid by brightness — uses it; everything else draws as usual.
+    fn render_lit(&mut self, ctx: &RenderContext, light: &Frame, frame: &mut Frame) {
+        let _ = light;
+        self.render(ctx, frame);
+    }
+
     /// Clears any internal state so the effect can be replayed deterministically.
     fn reset(&mut self) {}
 

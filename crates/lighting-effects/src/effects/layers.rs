@@ -23,6 +23,9 @@ pub enum Blend {
     /// The layer darkens what is under it — a mask. A white shape on black,
     /// multiplied over a rainbow, cuts that shape out of the rainbow.
     Multiply,
+    /// The layer punches a dark hole in what is under it wherever it is lit:
+    /// a beam cut out of a rainbow is a dark band sweeping through it.
+    Cut,
 }
 
 /// One effect in the stack, with how it is mixed in.
@@ -61,6 +64,7 @@ fn channel(base: u8, top: u8, blend: Blend, opacity: f32, coverage: f32) -> u8 {
         // A mask has no business being transparent where it is dark: dark is
         // precisely where it has to cut the light away.
         Blend::Multiply => base_f + (base_f * top_f / 255.0 - base_f) * opacity,
+        Blend::Cut => base_f * (1.0 - opacity * coverage),
     };
     mixed.clamp(0.0, 255.0) as u8
 }

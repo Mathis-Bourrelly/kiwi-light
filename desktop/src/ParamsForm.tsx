@@ -7,8 +7,8 @@ import {
   effectLabel,
   effectsByCategory,
   followsTempo,
+  isHiddenParam,
   paramMetaFor,
-  TEMPO_KEYS,
   tempoMove,
 } from "./effectDefaults";
 import EffectThumbnail from "./EffectThumbnail";
@@ -19,6 +19,9 @@ interface Props {
   effect: string;
   params: Record<string, unknown>;
   onChange: (params: Record<string, unknown>) => void;
+  /// In the Nodes window: a shape's background is a Mix's job there, and a
+  /// painted shape's own colours no longer show.
+  nodes?: { painted: boolean };
 }
 
 function isColor(value: unknown): value is ColorValue {
@@ -194,7 +197,7 @@ function LayerStack({ value, onChange }: { value: LayerSpec[]; onChange: (next: 
 // with metadata from effectDefaults.ts (labels, help text, units, ranges) so
 // each field explains what it does instead of showing a bare JSON key and a
 // generic slider.
-export default function ParamsForm({ effect, params, onChange }: Props) {
+export default function ParamsForm({ effect, params, onChange, nodes }: Props) {
   function update(key: string, value: unknown) {
     onChange({ ...params, [key]: value });
   }
@@ -212,7 +215,7 @@ export default function ParamsForm({ effect, params, onChange }: Props) {
   // Settings added to an effect since a look was saved show at their default.
   const defaults = DEFAULT_PARAMS[effect] ?? {};
   const keys = [...Object.keys(params), ...Object.keys(defaults).filter((key) => !(key in params))].filter(
-    (key) => key !== "sync" && !(sync > 0 && TEMPO_KEYS.includes(key)),
+    (key) => key !== "sync" && !isHiddenParam(effect, key, params, nodes),
   );
   if (keys.length === 0 && !tempo) {
     return <p className="hint">This effect has no parameters.</p>;

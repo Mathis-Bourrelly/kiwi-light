@@ -1327,8 +1327,9 @@ body.ne-grabbing * {
 .ne-port-value {
   margin-left: auto;
   flex: none;
-  max-width: 80px;
+  max-width: 96px;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 10px;

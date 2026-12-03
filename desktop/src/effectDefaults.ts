@@ -22,6 +22,10 @@ export const CATEGORY_DESCRIPTIONS: Record<EffectCategory, string> = {
 };
 
 const BLACK = { r: 0, g: 0, b: 0, w: 0 };
+/// A shape's light until a colour paints it. Parts meant to be dimmer than
+/// the rest — a flame's embers, a trail — are greys.
+const WHITE = { r: 255, g: 255, b: 255, w: 0 };
+const grey = (level: number) => ({ r: level, g: level, b: level, w: 0 });
 
 /// One stroke of the default layer stack: a Line of `shape`, placed and turned
 /// on its own. Written as a helper so the three only differ by what actually
@@ -82,7 +86,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   orbit: {
-    color: { r: 255, g: 220, b: 120, w: 0 },
+    color: WHITE,
     background: BLACK,
     count: 1,
     radius: 0.3,
@@ -96,7 +100,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   spiral: {
-    color: { r: 120, g: 200, b: 255, w: 0 },
+    color: WHITE,
     background: BLACK,
     arms: 2,
     twist: 1.5,
@@ -120,10 +124,10 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   fade: { from: BLACK, to: { r: 255, g: 0, b: 80, w: 0 }, duration: 3.0, easing: "smooth", delay: 0.0, intensity: 1.0 },
-  pulse: { color: { r: 200, g: 0, b: 0, w: 0 }, background: BLACK, speed: 0.9, waveform: "sine", floor: 0.0, intensity: 1.0 },
+  pulse: { color: WHITE, background: BLACK, speed: 0.9, waveform: "sine", floor: 0.0, intensity: 1.0 },
   wave: {
     angle: 0,
-    color: { r: 0, g: 80, b: 255, w: 20 },
+    color: WHITE,
     background: BLACK,
     speed: 0.3,
     width: 0.15,
@@ -134,12 +138,12 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     stagger: 0.0,
     intensity: 1.0,
   },
-  bounce: { angle: 0, color: { r: 255, g: 40, b: 0, w: 0 }, background: BLACK, speed: 0.5, width: 0.08, tail: 0.2, ease: 0.6, intensity: 1.0 },
+  bounce: { angle: 0, color: WHITE, background: BLACK, speed: 0.5, width: 0.08, tail: 0.2, ease: 0.6, intensity: 1.0 },
   chase: {
     angle: 0,
     axis: "rig",
     stagger: 0.0,
-    color: { r: 255, g: 120, b: 0, w: 0 },
+    color: WHITE,
     background: BLACK,
     speed: 15.0,
     size: 5,
@@ -149,7 +153,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   bar_chase: {
-    color: { r: 0, g: 150, b: 255, w: 0 },
+    color: WHITE,
     background: BLACK,
     speed: 2.0,
     size: 1,
@@ -167,11 +171,11 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     axis: "rig",
     intensity: 1.0,
   },
-  mirror: { angle: 0, color: { r: 0, g: 200, b: 255, w: 0 }, background: BLACK, speed: 0.3, width: 0.1, additive: false, intensity: 1.0 },
-  center_out: { angle: 0, color: { r: 255, g: 255, b: 255, w: 0 }, background: BLACK, speed: 0.5, width: 0.1, softness: 1.0, intensity: 1.0 },
+  mirror: { angle: 0, color: WHITE, background: BLACK, speed: 0.3, width: 0.1, additive: false, intensity: 1.0 },
+  center_out: { angle: 0, color: WHITE, background: BLACK, speed: 0.5, width: 0.1, softness: 1.0, intensity: 1.0 },
   alternate: {
-    color_a: { r: 255, g: 0, b: 0, w: 0 },
-    color_b: { r: 0, g: 0, b: 255, w: 0 },
+    color_a: WHITE,
+    color_b: BLACK,
     speed: 1.0,
     group_size: 5,
     waveform: "square",
@@ -179,7 +183,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   comet: {
     angle: 0,
-    color: { r: 255, g: 200, b: 0, w: 0 },
+    color: WHITE,
     background: BLACK,
     speed: 0.4,
     tail: 0.2,
@@ -191,7 +195,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   shape: {
     kind: "star",
-    color: { r: 255, g: 255, b: 255, w: 0 },
+    color: WHITE,
     background: BLACK,
     points: 6,
     size: 0.35,
@@ -231,7 +235,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     ],
   },
   circle: {
-    color: { r: 0, g: 180, b: 255, w: 40 },
+    color: WHITE,
     background: BLACK,
     center_x: 0.5,
     center_y: 0.5,
@@ -242,9 +246,9 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   meter: {
-    color: { r: 0, g: 200, b: 60, w: 0 },
-    background: { r: 4, g: 6, b: 10, w: 0 },
-    tip: { r: 255, g: 255, b: 255, w: 60 },
+    color: grey(160),
+    background: BLACK,
+    tip: WHITE,
     level: 0.7,
     bounce: 0.15,
     speed: 0.8,
@@ -252,9 +256,9 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   equalizer: {
-    color_a: { r: 0, g: 200, b: 80, w: 0 },
-    color_b: { r: 255, g: 200, b: 0, w: 0 },
-    peak_color: { r: 255, g: 255, b: 255, w: 60 },
+    color_a: grey(120),
+    color_b: WHITE,
+    peak_color: WHITE,
     background: BLACK,
     speed: 1.5,
     hold: 1.2,
@@ -264,8 +268,8 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   charge: {
     duration: 5.0,
-    color_a: { r: 120, g: 0, b: 0, w: 0 },
-    color_b: { r: 255, g: 220, b: 60, w: 0 },
+    color_a: grey(90),
+    color_b: WHITE,
     flash_color: { r: 255, g: 255, b: 255, w: 255 },
     flash: 0.35,
     background: BLACK,
@@ -276,7 +280,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   shockwave: {
     angle: 0,
     color: { r: 255, g: 255, b: 255, w: 255 },
-    background: { r: 0, g: 10, b: 30, w: 0 },
+    background: BLACK,
     origin: 0.5,
     speed: 1.2,
     width: 0.08,
@@ -295,16 +299,16 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     gravity: 1.2,
     life: 1.6,
     size: 1.2,
-    color_a: { r: 255, g: 80, b: 0, w: 0 },
-    color_b: { r: 0, g: 160, b: 255, w: 0 },
-    trail_color: { r: 255, g: 200, b: 120, w: 0 },
+    color_a: WHITE,
+    color_b: grey(170),
+    trail_color: grey(150),
     background: BLACK,
     intensity: 1.0,
   },
   tesla: {
-    color: { r: 120, g: 180, b: 255, w: 0 },
+    color: grey(140),
     core_color: { r: 255, g: 255, b: 255, w: 255 },
-    background: { r: 2, g: 2, b: 8, w: 0 },
+    background: BLACK,
     rate: 2.0,
     life: 0.6,
     jitter: 0.35,
@@ -314,8 +318,8 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   glitch: {
     angle: 0,
-    color_a: { r: 255, g: 0, b: 90, w: 0 },
-    color_b: { r: 0, g: 220, b: 255, w: 0 },
+    color_a: WHITE,
+    color_b: grey(140),
     background: BLACK,
     rate: 12.0,
     amount: 0.5,
@@ -326,8 +330,8 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   matrix: {
-    head_color: { r: 220, g: 255, b: 220, w: 40 },
-    trail_color: { r: 0, g: 200, b: 60, w: 0 },
+    head_color: WHITE,
+    trail_color: grey(120),
     background: BLACK,
     fall: 2.0,
     tail: 0.5,
@@ -355,8 +359,8 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   lightning: {
-    color: { r: 220, g: 220, b: 255, w: 255 },
-    background: { r: 2, g: 3, b: 10, w: 0 },
+    color: { r: 255, g: 255, b: 255, w: 255 },
+    background: BLACK,
     strike_chance: 0.08,
     decay: 8.0,
     spill: 0.0,
@@ -372,9 +376,9 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   fire: {
     background: BLACK,
-    ember: { r: 90, g: 0, b: 0, w: 0 },
-    flame: { r: 255, g: 120, b: 0, w: 0 },
-    tip: { r: 255, g: 200, b: 60, w: 30 },
+    ember: grey(50),
+    flame: grey(160),
+    tip: WHITE,
     height: 0.75,
     turbulence: 0.6,
     speed: 2.5,
@@ -422,7 +426,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   particles: {
-    color: { r: 60, g: 130, b: 220, w: 40 },
+    color: WHITE,
     background: BLACK,
     density: 0.15,
     speed: 3.0,
@@ -432,7 +436,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   ripple: {
     angle: 0,
-    color: { r: 80, g: 180, b: 255, w: 60 },
+    color: WHITE,
     background: BLACK,
     period: 3.0,
     frequency: 8.0,
@@ -444,7 +448,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   },
   wind: {
     angle: 0,
-    color: { r: 220, g: 230, b: 210, w: 0 },
+    color: WHITE,
     background: BLACK,
     speed: 0.4,
     width: 0.3,
@@ -455,8 +459,8 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   leaves: {
-    color_a: { r: 120, g: 60, b: 10, w: 0 },
-    color_b: { r: 250, g: 210, b: 90, w: 0 },
+    color_a: grey(90),
+    color_b: WHITE,
     density: 0.12,
     speed: 1.0,
     scale: 6.0,
@@ -640,7 +644,12 @@ export const EFFECT_META: Record<string, EffectMeta> = {
   rainbow: { label: "Rainbow", category: "Color", description: "A repeating rainbow gradient scrolls across the whole bar." },
   random: { label: "Color Noise", category: "Color", description: "Every pixel gets a random color between the two you pick, reshuffled at a fixed rate. Pick two close colors to stay inside a palette." },
 
-  fire: { label: "Fire", category: "Organic", description: "A flame rising up each bar, flickering as it goes. Its four colors are yours to pick, so green witch-fire or a cold blue flame is a matter of choosing colors." },
+  fire: {
+    label: "Fire",
+    category: "Organic",
+    description:
+      "A white flame rising up each bar, flickering as it goes — embers dim, the core bright. Paint it with a Gradient set to By brightness, red to yellow, and it burns; green to white and it is witch-fire.",
+  },
   water: { label: "Water", category: "Organic", description: "A rolling blue swell with white foam glinting on the crests." },
   lava: { label: "Lava", category: "Organic", description: "A slow molten glow cracking through a darker cooled crust." },
   aurora: { label: "Aurora", category: "Organic", description: "Slow curtains drifting up the bars, sweeping between the two colors you pick." },
@@ -681,9 +690,9 @@ export function effectsByCategory(effects: string[]): Array<{ category: EffectCa
 export const ENUM_PARAMS: Record<string, string[]> = {
   direction: ["left_to_right", "right_to_left"],
   axis: ["rig", "bar"],
-  ramp: ["bands", "rings", "sweep", "diamond"],
+  ramp: ["bands", "rings", "sweep", "diamond", "brightness"],
   kind: ["line", "star", "polygon", "ring"],
-  blend: ["add", "lighten", "over", "multiply"],
+  blend: ["add", "lighten", "over", "multiply", "cut"],
   waveform: ["sine", "breath", "triangle", "sawtooth", "square"],
   easing: ["smooth", "linear", "ease_in", "ease_out"],
 };
@@ -697,6 +706,7 @@ export const ENUM_LABELS: Record<string, string> = {
   rings: "Rings — out of a point",
   sweep: "Sweep — round a point, like a clock hand",
   diamond: "Diamond — rings, square-on",
+  brightness: "By brightness — plugged into a shape, its dim light takes Start, its bright light End",
   line: "Line — a single stroke",
   star: "Star — spokes from the center",
   polygon: "Polygon — an outline",
@@ -705,6 +715,7 @@ export const ENUM_LABELS: Record<string, string> = {
   lighten: "Lighten — the brighter wins",
   over: "Over — covers what is under",
   multiply: "Multiply — masks what is under",
+  cut: "Cut — punches a dark hole where it is lit",
   sine: "Sine — even throb",
   breath: "Breath — lingers at each end",
   triangle: "Triangle — sharp peaks",
@@ -730,7 +741,13 @@ export interface ParamMeta {
 // the single source of truth for labels, help text, units and slider ranges
 // instead of each field falling back to a bare key name and a generic 0..5.
 export const PARAM_LIBRARY: Record<string, ParamMeta> = {
-  color: { label: "Color", description: "Main color of the effect.", min: 0, max: 1, step: 1 },
+  color: {
+    label: "Color",
+    description: "Main color of the effect. A shape starts in white light; in the Nodes window, plug a colour into its Colour input to paint it instead.",
+    min: 0,
+    max: 1,
+    step: 1,
+  },
   background: { label: "Background", description: "Color shown where the effect isn't lit. Black makes the rig disappear between hits.", min: 0, max: 1, step: 1 },
   tip: { label: "Tip", description: "Meter: color of the topmost lit pixel. Fire: color of the flame's hottest tip.", min: 0, max: 1, step: 1 },
   ember: { label: "Ember", description: "The dull, coolest part of the flame, just above the background.", min: 0, max: 1, step: 1 },
@@ -1004,4 +1021,46 @@ export const COLOR_EFFECTS = ["solid", "gradient", "rainbow", "random", "plasma"
 
 export function isColorEffect(effect: string) {
   return COLOR_EFFECTS.includes(effect);
+}
+
+/// Effects that draw a shape in white light, which a colour paints.
+export function isShapeEffect(effect: string) {
+  return effect in DEFAULT_PARAMS && !isColorEffect(effect) && effect !== "layers";
+}
+
+function isBlack(value: unknown) {
+  if (typeof value !== "object" || value === null) return false;
+  const c = value as Record<string, number>;
+  return !c.r && !c.g && !c.b && !c.w;
+}
+
+function isColorValue(value: unknown) {
+  return typeof value === "object" && value !== null && "r" in value && "g" in value && "b" in value;
+}
+
+/// Settings that do nothing as the effect stands, or say again what another
+/// setting already says, stay out of sight:
+///  - held to the tempo, its speed (the beats set it);
+///  - running up each bar, its angle; across the rig, its stagger;
+///  - with an angle, the left/right direction (180° runs it back);
+///  - in the nodes, a shape's black background (a Mix puts things behind),
+///    and once a colour paints it, its own colours.
+export function isHiddenParam(
+  effect: string,
+  key: string,
+  params: Record<string, unknown>,
+  nodes?: { painted: boolean },
+): boolean {
+  const defaults = DEFAULT_PARAMS[effect] ?? {};
+  const value = (k: string) => (k in params ? params[k] : defaults[k]);
+  const sync = value("sync");
+  if (typeof sync === "number" && sync > 0 && TEMPO_KEYS.includes(key)) return true;
+  const axis = value("axis");
+  if (key === "angle" && axis === "bar") return true;
+  if (key === "stagger" && "axis" in defaults && axis !== "bar") return true;
+  if (key === "direction" && "angle" in defaults && axis !== "bar" && value("direction") !== "right_to_left") return true;
+  if (!nodes || !isShapeEffect(effect)) return false;
+  if (key === "background" && isBlack(value(key))) return true;
+  if (nodes.painted && (isColorValue(value(key)) || key === "hue_spread")) return true;
+  return false;
 }

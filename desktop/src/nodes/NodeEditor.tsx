@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect, paramMetaFor } from "../effectDefaults";
+import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect } from "../effectDefaults";
 import EffectThumbnail from "../EffectThumbnail";
 import ParamsForm from "../ParamsForm";
 import TempoBar from "../TempoBar";
@@ -29,6 +29,7 @@ import {
   inputOf,
   isComposite,
   isLook,
+  isPainted,
   isShape,
   slotsOf,
   isModifier,
@@ -42,6 +43,7 @@ import {
   NodeData,
   NodeKind,
   nodesFromSpec,
+  paramLabel,
   paramPorts,
   placeBlock,
   separate,
@@ -103,7 +105,8 @@ const BLENDS: { value: Blend; label: string; title: string }[] = [
   { value: "add", label: "Add", title: "Light adds up, like two lamps on one wall" },
   { value: "lighten", label: "Lighten", title: "The brighter of the two wins: colours do not wash out" },
   { value: "over", label: "Over", title: "Covers what is under it wherever it is lit" },
-  { value: "multiply", label: "Mask", title: "Darkens what is under it: a white shape cuts it out" },
+  { value: "multiply", label: "Mask", title: "Keeps the bottom look only where the top one is lit: a white shape cuts it out" },
+  { value: "cut", label: "Cut", title: "Punches a dark hole in the bottom look wherever the top one is lit" },
 ];
 const BEAT_EVERY = [0.25, 0.5, 1, 2, 4, 8].map((value) => ({ value, label: everyLabel(value) }));
 const MOD_EVERY = [0.5, 1, 2, 4, 8, 16, 32].map((value) => ({ value, label: everyLabel(value) }));
@@ -626,22 +629,26 @@ export default function NodeEditor() {
     );
   }
 
-  function onPortDown(event: React.PointerEvent, id: string, port: string, side: "in" | "out", type: PortType) {
+  function onPortDown(event: React.PointerEvent, id: string, port: string, side: "in" | "out", portType: PortType) {
     if (event.button !== 0 || !graph) return;
     event.stopPropagation();
     event.preventDefault();
     let fixed = { node: id, port, side };
     let working = graph;
+    let type = portType;
 
     // Grabbing a plugged input picks its wire up from the far end, to plug it
-    // somewhere else or drop it on nothing to unplug it.
+    // somewhere else or drop it on nothing to unplug it. A colour input may
+    // hold a look or, failing that, the modifier driving its colour.
     if (side === "in") {
-      const wire = graph.wires.find((w) => w.to === id && w.toPort === port);
+      const wire =
+        graph.wires.find((w) => w.to === id && w.toPort === port) ?? graph.wires.find((w) => w.to === id && w.toPort === `p:${port}`);
       if (wire) {
         working = { ...graph, wires: graph.wires.filter((w) => w.id !== wire.id) };
         setGraph(working);
         state.current.graph = working;
         fixed = { node: wire.from, port: wire.fromPort, side: "out" };
+        type = wire.fromPort === "value" ? "value" : "look";
       }
     }
 
@@ -657,7 +664,8 @@ export default function NodeEditor() {
         const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-port]");
         let hint: { text: string; ok: boolean };
         if (hit && hit.dataset.node !== fixed.node) {
-          const ok = hit.dataset.side !== fixed.side && hit.dataset.type === type;
+          const fits = hit.dataset.type === type || (type === "value" && fixed.side === "out" && !!hit.dataset.accepts);
+          const ok = hit.dataset.side !== fixed.side && fits;
           hint = { text: ok ? `→ ${hit.dataset.title}` : `✕ ${hit.dataset.title} takes ${hit.dataset.type === "look" ? "a look" : "a modifier"}`, ok };
         } else if (onTimeline(e.clientX, e.clientY)) {
           hint = { text: clipAt(e.clientX, e.clientY) ? "Play it in this clip" : "Play it here", ok: true };
@@ -810,18 +818,33 @@ export default function NodeEditor() {
     };
   }
 
+  /// A gradient laid by brightness: plugged into a shape, its dim light
+  /// takes the first colour and its bright light the second, like a flame.
+  const byBrightness: LibItem = useMemo(() => {
+    const params = { ...defaultParamsFor("gradient"), ramp: "brightness", start: { r: 200, g: 0, b: 0, w: 0 }, end: { r: 255, g: 210, b: 60, w: 0 } };
+    return {
+      key: "by-brightness",
+      kind: "effect",
+      label: "By brightness",
+      title: "A Gradient laid by brightness · plugged into a shape's Colour, its dim light takes Start and its bright light End",
+      thumb: { effect: "gradient", params },
+      build: (x, y) => single({ kind: "effect", name: "By brightness", effect: "gradient", params: structuredClone(params) }, x, y),
+    };
+  }, []);
+
   /// Effects are colours, which fill the rig, or shapes, which a colour paints.
   const effectLists = useMemo(() => {
     const matches = (n: string) => effectLabel(n).toLowerCase().includes(filter.toLowerCase());
+    const extra = "by brightness".includes(filter.toLowerCase()) ? [byBrightness] : [];
     return {
-      colours: effects.filter((n) => isColorEffect(n) && matches(n)).map(effectItem),
+      colours: [...effects.filter((n) => isColorEffect(n) && matches(n)).map(effectItem), ...extra],
       shapes: effectsByCategory(effects.filter((n) => !isColorEffect(n) && matches(n))).map(({ category, effects: names }) => ({
         category,
         items: names.map(effectItem),
       })),
     };
-  }, [effects, filter]);
-  const allColours = useMemo(() => effects.filter(isColorEffect).map(effectItem), [effects]);
+  }, [effects, filter, byBrightness]);
+  const allColours = useMemo(() => [byBrightness, ...effects.filter(isColorEffect).map(effectItem)], [effects, byBrightness]);
   const allShapes = useMemo(() => effects.filter((n) => !isColorEffect(n)).map(effectItem), [effects]);
 
   /// Drops a library item where the pointer is: on the canvas it becomes a
@@ -1014,6 +1037,8 @@ export default function NodeEditor() {
   function slotReadout(n: GNode, port: string) {
     const source = inputOf(graph!, n.id, port);
     if (source) return <span className="ne-port-value painted">{displayName(source)}</span>;
+    const driver = inputOf(graph!, n.id, `p:${port}`);
+    if (driver) return <span className="ne-port-value driven">{displayName(driver)}</span>;
     const own = n.data.kind === "effect" ? paramValue(n, port) : undefined;
     if (isColor(own)) return <span className="ne-swatch small" style={{ background: toHex(own) }} />;
     return <span className="ne-port-value">own</span>;
@@ -1025,7 +1050,9 @@ export default function NodeEditor() {
     const look = isLook(n.data.kind);
     const bodyTop = HEADER + 4 + ports.inputs.length * PORT_ROW + 2;
     const connected = (side: "in" | "out", port: string) =>
-      graph!.wires.some((w) => (side === "in" ? w.to === n.id && w.toPort === port : w.from === n.id && w.fromPort === port));
+      graph!.wires.some((w) =>
+        side === "in" ? w.to === n.id && (w.toPort === port || w.toPort === `p:${port}`) : w.from === n.id && w.fromPort === port,
+      );
     const classes = [
       "ne-node",
       `ne-kind-${n.data.kind}`,
@@ -1035,7 +1062,7 @@ export default function NodeEditor() {
       n.data.kind === "effect" && isColorEffect(n.data.effect) ? "ne-role-color" : "",
     ].join(" ");
     const spec = look ? specOf(n.id) : null;
-    const foldable = look && paramPorts(n).length > 0;
+    const foldable = look && paramPorts(n, graph!).length > 0;
     // An effect's look inputs: a shape's Colour, a Noise's Low and High.
     const slot = (p: PortDef) => n.data.kind === "effect" && p.type === "look";
     const composite = n.data.kind === "effect" && isComposite(n.data.effect);
@@ -1045,6 +1072,7 @@ export default function NodeEditor() {
       "data-node": n.id,
       "data-side": side,
       "data-type": p.type,
+      "data-accepts": p.accepts ?? "",
       "data-title": `${displayName(n)} › ${p.label}`,
       onPointerDown: (e: React.PointerEvent) => onPortDown(e, n.id, p.id, side, p.type),
     });
@@ -1150,8 +1178,8 @@ export default function NodeEditor() {
         title: "Send it into",
         items: [
           { key: "beat", label: "Beat", detail: "hits on the tempo", kind: "beat", run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
-          { key: "mix-base", label: "Mix · under", detail: "another look goes over it", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "base") },
-          { key: "mix-top", label: "Mix · over", detail: "goes over another look", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "top") },
+          { key: "mix-base", label: "Mix · bottom", detail: "another look goes on top", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "base") },
+          { key: "mix-top", label: "Mix · top", detail: "goes on top of another look", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "top") },
           { key: "timeline", label: "The timeline", detail: "a clip at the end of track 1", run: () => finish(appendClip(g, m.node)) },
         ],
       });
@@ -1214,8 +1242,24 @@ export default function NodeEditor() {
           run: () => create(item.build(spot.x, spot.y), "look"),
         })),
       };
+      const param = portsOf(from, g, null).inputs.find((p) => p.id === m.port);
+      const drive = {
+        title: "Or change its colour on the beat",
+        items: param?.accepts
+          ? (["random", "alternate"] as NodeKind[]).map<MenuItem>((kind) => ({
+              key: `drive-${kind}`,
+              label: kind === "random" ? "Random colour" : "Alternate colours",
+              detail: kind === "random" ? "a new colour every few beats" : "colours in turn",
+              kind,
+              run: () => {
+                const data = adapt(defaultData(kind), from, m.port, "color");
+                if (typeof data !== "string") create(single(data, spot.x, spot.y), "value");
+              },
+            }))
+          : [],
+      };
       // A shape's Colour wants a colour first; any look can still paint it.
-      if (from.data.kind === "effect") sections.push(colours, already, presets, shapes, fresh);
+      if (from.data.kind === "effect") sections.push(colours, drive, already, presets, shapes, fresh);
       else sections.push(already, fresh, presets, shapes, colours);
     }
 
@@ -1256,7 +1300,7 @@ export default function NodeEditor() {
       const drives = g.wires.some((w) => w.from === m.node);
       const type = from.data.kind === "alternate" || from.data.kind === "random" ? from.data.valueType : "number";
       for (const n of g.nodes.filter((x) => isLook(x.data.kind))) {
-        const items = paramPorts(n)
+        const items = paramPorts(n, g)
           .filter((p) => (drives || from.data.kind === "wave" ? p.valueType === type : true))
           .map<MenuItem>((p) => {
             const value = paramValue(n, p.id.slice(2));
@@ -1443,7 +1487,7 @@ export default function NodeEditor() {
       .filter((w) => w.from === n.id)
       .flatMap((w) => {
         const target = node(w.to);
-        return target ? [`${displayName(target)} · ${paramMetaFor(w.toPort.slice(2)).label}`] : [];
+        return target ? [`${displayName(target)} · ${paramLabel(w.toPort.slice(2))}`] : [];
       });
     return (
       <>
@@ -1586,7 +1630,9 @@ export default function NodeEditor() {
           <div className="ne-section-title">How it works</div>
           <ul className="ne-help">
             <li>Drop presets and effects on the timeline: each becomes a clip, and a node below.</li>
-            <li>Shapes draw where the light is; colours fill it. Plug a colour into a shape's Colour and the shape takes its colours.</li>
+            <li>Shapes draw white light; colours fill the rig. Plug a colour into a shape's Colour and the shape takes its colours.</li>
+            <li>Gradient, Noise, Plasma, Color Noise and Fade take whole looks in place of their two colours, and fade between them.</li>
+            <li>Mix lays a Top look on a Bottom one: Add, Lighten, Over, Mask, or Cut to punch a hole.</li>
             <li>Clips on several tracks at the same time play stacked.</li>
             <li>Build looks below: Mix and Beat combine them. Drag a look's output onto a clip to make it play there.</li>
             <li>Modifiers change a parameter on the beat: drag from a modifier onto a look node and let go on the parameter.</li>
@@ -1623,7 +1669,7 @@ export default function NodeEditor() {
             {driven.map(({ key, modifier }) => (
               <button key={key} className="ne-driven-row" onClick={() => setSelection({ kind: "node", id: modifier.id })}>
                 <span className="ne-dot-value" />
-                {paramMetaFor(key).label} ← {displayName(modifier)}
+                {paramLabel(key)} ← {displayName(modifier)}
               </button>
             ))}
           </div>
@@ -1637,14 +1683,17 @@ export default function NodeEditor() {
               Coloured by {displayName(painter)} — its own colours are set aside, only its brightness counts
             </button>
           ) : (
-            <p className="ne-hint">A shape. Plug a colour — Gradient, Rainbow, Plasma… — into its Colour input and it takes those colours.</p>
+            <p className="ne-hint">
+              A shape, in white light. Plug a colour into its Colour input — Gradient, Rainbow, Plasma… — and it takes those colours; By
+              brightness colours its dim and bright parts apart, like a flame. To put something behind it, use a Mix.
+            </p>
           );
         })()}
 
         {d.kind === "effect" && slotsOf(n).length > 0 && (
           <p className="ne-hint">
-            Plug a look into {slotsOf(n).map((s) => s.label).join(" or ")}: the cloud then fades between whole looks — a fire and a sea —
-            instead of two colours. A side left empty keeps its colour.
+            Plug a look into {slotsOf(n).map((s) => s.label).join(" or ")}: it then fades between whole looks — a fire and a sea — instead
+            of two colours. A side left empty keeps its colour.
           </p>
         )}
 
@@ -1660,6 +1709,7 @@ export default function NodeEditor() {
             <ParamsForm
               effect={d.effect}
               params={d.params}
+              nodes={{ painted: isPainted(n, graph) }}
               onChange={(params) => {
                 patchData(n.id, { params });
                 if (!status?.name) preview.schedule(d.effect, params);
@@ -1672,7 +1722,7 @@ export default function NodeEditor() {
           <>
             <div className="ne-section-title">Blend</div>
             <Chips options={BLENDS} value={d.blend} onChange={(blend) => patchData(n.id, { blend })} />
-            <p className="ne-hint">{BLENDS.find((b) => b.value === d.blend)?.title}. "Over" goes on top of "Under".</p>
+            <p className="ne-hint">{BLENDS.find((b) => b.value === d.blend)?.title}. The Top look is laid on the Bottom one.</p>
             <Slider label="Amount" value={d.opacity} onChange={(opacity) => patchData(n.id, { opacity })} />
           </>
         )}

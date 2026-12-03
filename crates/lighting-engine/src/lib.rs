@@ -3,6 +3,8 @@ mod cue;
 mod effect_spec;
 mod modulate;
 mod paint;
+#[cfg(test)]
+mod recipes;
 mod straight;
 mod tempo_sync;
 mod preset;

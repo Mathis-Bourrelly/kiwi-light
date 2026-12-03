@@ -72,6 +72,7 @@ fn blend(params: &Value, key: &str, default: Blend) -> Blend {
         Some("lighten") => Blend::Lighten,
         Some("over") => Blend::Over,
         Some("multiply") => Blend::Multiply,
+        Some("cut") => Blend::Cut,
         _ => default,
     }
 }
@@ -92,6 +93,7 @@ fn ramp(params: &Value, key: &str, default: Ramp) -> Ramp {
         Some("rings") => Ramp::Rings,
         Some("sweep") => Ramp::Sweep,
         Some("diamond") => Ramp::Diamond,
+        Some("brightness") => Ramp::Brightness,
         _ => default,
     }
 }
@@ -189,6 +191,13 @@ pub const EFFECT_NAMES: &[&str] = &[
 ];
 
 const DROPLET: Pixel = Pixel { r: 60, g: 130, b: 220, w: 40 };
+/// What a shape draws in when it is given no colour: white light, which a
+/// colour plugged into it paints. Parts of a shape that are meant to be
+/// dimmer than the rest — a flame's embers, a meteor's trail — are greys.
+const WHITE: Pixel = Pixel { r: 255, g: 255, b: 255, w: 0 };
+const fn grey(level: u8) -> Pixel {
+    Pixel { r: level, g: level, b: level, w: 0 }
+}
 const EMBER: Pixel = Pixel { r: 255, g: 110, b: 20, w: 10 };
 
 /// Builds a live effect from its spec. `grid` describes the rig's real
@@ -300,7 +309,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "orbit" => Box::new(Orbit {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(255, 220, 120, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             count: integer(p, "count", 1) as usize,
             radius: num(p, "radius", 0.3),
@@ -315,7 +324,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "spiral" => Box::new(Spiral {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(120, 200, 255, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             arms: integer(p, "arms", 2) as usize,
             twist: num(p, "twist", 1.5),
@@ -348,7 +357,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "pulse" => Box::new(Pulse {
-            color: color(p, "color", Pixel::new(200, 0, 0, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.9),
             waveform: waveform(p, "waveform", Waveform::Sine),
@@ -380,7 +389,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "bounce" => Box::new(Bounce {
-            color: color(p, "color", Pixel::new(255, 40, 0, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.5),
             width: num(p, "width", 0.08),
@@ -390,7 +399,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "chase" => Box::new(Chase {
             track: track(p, grid, Axis::Rig),
-            color: color(p, "color", Pixel::new(255, 120, 0, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 15.0),
             size: integer(p, "size", 5) as usize,
@@ -402,7 +411,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "bar_chase" => Box::new(BarChase {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(0, 150, 255, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 2.0),
             size: integer(p, "size", 1) as usize,
@@ -421,7 +430,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "mirror" => Box::new(Mirror {
-            color: color(p, "color", Pixel::new(0, 200, 255, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.3),
             width: num(p, "width", 0.1),
@@ -446,8 +455,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "alternate" => Box::new(Alternate {
-            color_a: color(p, "color_a", Pixel::new(255, 0, 0, 0)),
-            color_b: color(p, "color_b", Pixel::new(0, 0, 255, 0)),
+            color_a: color(p, "color_a", WHITE),
+            color_b: color(p, "color_b", Pixel::BLACK),
             speed: num(p, "speed", 1.0),
             group_size: integer(p, "group_size", 5) as usize,
             waveform: waveform(p, "waveform", Waveform::Square),
@@ -455,7 +464,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "comet" => Box::new(Comet {
             track: track(p, grid, Axis::Rig),
-            color: color(p, "color", Pixel::new(255, 200, 0, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.4),
             tail: num(p, "tail", 0.2),
@@ -466,7 +475,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "circle" => Box::new(Circle {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(0, 180, 255, 40)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             center_x: num(p, "center_x", 0.5),
             center_y: num(p, "center_y", 0.5),
@@ -478,9 +487,9 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "meter" => Box::new(Meter {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(0, 200, 60, 0)),
-            background: color(p, "background", Pixel::new(4, 6, 10, 0)),
-            tip: color(p, "tip", Pixel::new(255, 255, 255, 60)),
+            color: color(p, "color", grey(160)),
+            background: color(p, "background", Pixel::BLACK),
+            tip: color(p, "tip", WHITE),
             level: num(p, "level", 0.7),
             bounce: num(p, "bounce", 0.15),
             speed: num(p, "speed", 0.8),
@@ -498,8 +507,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "lightning" => Box::new(Lightning {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(220, 220, 255, 255)),
-            background: color(p, "background", Pixel::new(2, 3, 10, 0)),
+            color: color(p, "color", Pixel::new(255, 255, 255, 255)),
+            background: color(p, "background", Pixel::BLACK),
             strike_chance: num(p, "strike_chance", 0.08),
             decay: num(p, "decay", 8.0),
             spill: num(p, "spill", 0.0),
@@ -522,9 +531,9 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         "fire" => Box::new(Fire {
             grid: grid.to_vec(),
             background: color(p, "background", Pixel::BLACK),
-            ember: color(p, "ember", Pixel::new(90, 0, 0, 0)),
-            flame: color(p, "flame", Pixel::new(255, 120, 0, 0)),
-            tip: color(p, "tip", Pixel::new(255, 200, 60, 30)),
+            ember: color(p, "ember", grey(50)),
+            flame: color(p, "flame", grey(160)),
+            tip: color(p, "tip", WHITE),
             height: num(p, "height", 0.75),
             turbulence: num(p, "turbulence", 0.6),
             speed: num(p, "speed", 2.5),
@@ -574,7 +583,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "particles" => Box::new(Particles {
             grid: grid.to_vec(),
-            color: color(p, "color", DROPLET),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             density: num(p, "density", 0.15),
             speed: num(p, "speed", 3.0),
@@ -605,7 +614,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "ripple" => Box::new(Ripple {
-            color: color(p, "color", Pixel::new(80, 180, 255, 60)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             period: num(p, "period", 3.0),
             frequency: num(p, "frequency", 8.0),
@@ -617,7 +626,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "wind" => Box::new(Wind {
             projection: Projection::new(grid, num(p, "angle", 0.0)),
-            color: color(p, "color", Pixel::new(220, 230, 210, 0)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.4),
             width: num(p, "width", 0.3),
@@ -630,8 +639,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         "charge" => Box::new(Charge {
             grid: grid.to_vec(),
             duration_seconds: num(p, "duration", 5.0) as f64,
-            color_a: color(p, "color_a", Pixel::new(120, 0, 0, 0)),
-            color_b: color(p, "color_b", Pixel::new(255, 220, 60, 0)),
+            color_a: color(p, "color_a", grey(90)),
+            color_b: color(p, "color_b", WHITE),
             flash_color: color(p, "flash_color", Pixel::new(255, 255, 255, 255)),
             flash_seconds: num(p, "flash", 0.35) as f64,
             background: color(p, "background", Pixel::BLACK),
@@ -641,9 +650,9 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "equalizer" => Box::new(Equalizer {
             grid: grid.to_vec(),
-            color_a: color(p, "color_a", Pixel::new(0, 200, 80, 0)),
-            color_b: color(p, "color_b", Pixel::new(255, 200, 0, 0)),
-            peak_color: color(p, "peak_color", Pixel::new(255, 255, 255, 60)),
+            color_a: color(p, "color_a", grey(120)),
+            color_b: color(p, "color_b", WHITE),
+            peak_color: color(p, "peak_color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 1.5),
             hold_seconds: num(p, "hold", 1.2),
@@ -653,7 +662,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "shockwave" => Box::new(Shockwave {
             color: color(p, "color", Pixel::new(255, 255, 255, 255)),
-            background: color(p, "background", Pixel::new(0, 10, 30, 0)),
+            background: color(p, "background", Pixel::BLACK),
             origin: num(p, "origin", 0.5),
             speed: num(p, "speed", 1.2),
             width: num(p, "width", 0.08),
@@ -673,17 +682,17 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             gravity: num(p, "gravity", 1.2),
             life_seconds: num(p, "life", 1.6),
             size: num(p, "size", 1.2),
-            color_a: color(p, "color_a", Pixel::new(255, 80, 0, 0)),
-            color_b: color(p, "color_b", Pixel::new(0, 160, 255, 0)),
-            trail_color: color(p, "trail_color", Pixel::new(255, 200, 120, 0)),
+            color_a: color(p, "color_a", WHITE),
+            color_b: color(p, "color_b", grey(170)),
+            trail_color: color(p, "trail_color", grey(150)),
             background: color(p, "background", Pixel::BLACK),
             intensity: num(p, "intensity", 1.0),
         }),
         "tesla" => Box::new(Tesla {
             grid: grid.to_vec(),
-            color: color(p, "color", Pixel::new(120, 180, 255, 0)),
+            color: color(p, "color", grey(140)),
             core_color: color(p, "core_color", Pixel::new(255, 255, 255, 255)),
-            background: color(p, "background", Pixel::new(2, 2, 8, 0)),
+            background: color(p, "background", Pixel::BLACK),
             rate: num(p, "rate", 2.0),
             life_seconds: num(p, "life", 0.6),
             jitter: num(p, "jitter", 0.35),
@@ -693,8 +702,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "glitch" => Box::new(Glitch {
             projection: Projection::new(grid, num(p, "angle", 0.0)),
-            color_a: color(p, "color_a", Pixel::new(255, 0, 90, 0)),
-            color_b: color(p, "color_b", Pixel::new(0, 220, 255, 0)),
+            color_a: color(p, "color_a", WHITE),
+            color_b: color(p, "color_b", grey(140)),
             background: color(p, "background", Pixel::BLACK),
             rate: num(p, "rate", 12.0),
             amount: num(p, "amount", 0.5),
@@ -706,8 +715,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         "matrix" => Box::new(Matrix {
             grid: grid.to_vec(),
-            head_color: color(p, "head_color", Pixel::new(220, 255, 220, 40)),
-            trail_color: color(p, "trail_color", Pixel::new(0, 200, 60, 0)),
+            head_color: color(p, "head_color", WHITE),
+            trail_color: color(p, "trail_color", grey(120)),
             background: color(p, "background", Pixel::BLACK),
             fall_seconds: num(p, "fall", 2.0),
             tail: num(p, "tail", 0.5),
@@ -717,8 +726,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "leaves" => Box::new(Leaves {
-            color_a: color(p, "color_a", Pixel::new(120, 60, 10, 0)),
-            color_b: color(p, "color_b", Pixel::new(250, 210, 90, 0)),
+            color_a: color(p, "color_a", grey(90)),
+            color_b: color(p, "color_b", WHITE),
             density: num(p, "density", 0.12),
             speed: num(p, "speed", 1.0),
             scale: num(p, "scale", 6.0),
@@ -813,7 +822,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
         }),
         _ => Box::new(Wave {
             track: track(p, grid, Axis::Rig),
-            color: color(p, "color", Pixel::new(0, 80, 255, 20)),
+            color: color(p, "color", WHITE),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.3),
             width: num(p, "width", 0.15),
@@ -905,7 +914,11 @@ mod tests {
         assert_ne!(rain, embers, "the two presets must not collapse into the same look");
 
         let explicit_rain = render(
-            &EffectSpec::new("particles", json!({ "speed": 3.0, "scale": 10.0, "density": 0.15 })),
+            // Rain keeps the blue droplets it was saved with; plain particles are white.
+            &EffectSpec::new(
+                "particles",
+                json!({ "speed": 3.0, "scale": 10.0, "density": 0.15, "color": { "r": 60, "g": 130, "b": 220, "w": 40 } }),
+            ),
             1.0,
             600,
         );

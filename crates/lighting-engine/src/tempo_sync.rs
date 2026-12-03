@@ -59,6 +59,11 @@ impl Effect for TempoSynced {
         self.inner.render(&ctx, frame);
     }
 
+    fn render_lit(&mut self, ctx: &RenderContext, light: &Frame, frame: &mut Frame) {
+        let ctx = self.clock(ctx);
+        self.inner.render_lit(&ctx, light, frame);
+    }
+
     fn reset(&mut self) {
         self.inner.reset();
     }

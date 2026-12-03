@@ -13,9 +13,9 @@
 // The engine never sees the graph: the editor compiles it on every change
 // and stores it beside the compiled steps, to reopen it.
 
-import { defaultParamsFor, effectLabel, isColorEffect, paramMetaFor, rangeFor, TEMPO_KEYS } from "../effectDefaults";
+import { defaultParamsFor, effectLabel, isColorEffect, isHiddenParam, paramMetaFor, rangeFor } from "../effectDefaults";
 
-export type Blend = "add" | "lighten" | "over" | "multiply";
+export type Blend = "add" | "lighten" | "over" | "multiply" | "cut";
 export type PortType = "look" | "value";
 export type ValueType = "number" | "color";
 export type Color = { r: number; g: number; b: number; w: number };
@@ -104,6 +104,9 @@ export interface PortDef {
   type: PortType;
   label: string;
   valueType?: ValueType;
+  /// A look input that stands for one of the node's colours also takes a
+  /// colour modifier, which then drives that colour.
+  accepts?: ValueType;
 }
 
 export interface Problem {
@@ -143,15 +146,26 @@ export function isLook(kind: NodeKind) {
   return kind === "effect" || kind === "mix" || kind === "beat";
 }
 
-/// Effects whose two colours can each be a whole look instead: the effect
-/// then fades between the two looks, pixel by pixel, where it used to fade
-/// between the two colours.
-export const LOOK_SLOTS: Record<string, { key: string; label: string }[]> = {
-  noise: [
-    { key: "low", label: "Low" },
-    { key: "high", label: "High" },
-  ],
+/// Colours made of two colours, either of which can be a whole look
+/// instead: the effect then fades between the two looks, pixel by pixel,
+/// where it used to fade between the two colours — a gradient from a fire to
+/// a sea, a noise cloud of both, a crossfade from one to the other.
+const SLOT_KEYS: Record<string, [string, string]> = {
+  noise: ["low", "high"],
+  gradient: ["start", "end"],
+  plasma: ["color_a", "color_b"],
+  random: ["color_a", "color_b"],
+  fade: ["from", "to"],
 };
+
+/// A setting's name on a node.
+export function paramLabel(key: string) {
+  return paramMetaFor(key).label.replace(/Color/, "Colour");
+}
+
+export const LOOK_SLOTS: Record<string, { key: string; label: string }[]> = Object.fromEntries(
+  Object.entries(SLOT_KEYS).map(([effect, keys]) => [effect, keys.map((key) => ({ key, label: paramLabel(key) }))]),
+);
 
 export function slotsOf(node: GNode) {
   return node.data.kind === "effect" ? (LOOK_SLOTS[node.data.effect] ?? []) : [];
@@ -170,20 +184,25 @@ export function modifierType(data: NodeData): ValueType {
 
 // ------------------------------------------------------------------ ports
 
-/// Every parameter of a look node a modifier can drive.
-export function paramPorts(node: GNode): PortDef[] {
+/// Whether a colour is plugged into a shape's Colour input.
+export function isPainted(node: GNode, graph: Graph) {
+  return isShape(node) && graph.wires.some((w) => w.to === node.id && w.toPort === "color");
+}
+
+/// Every parameter of a look node a modifier can drive, the ones that do
+/// nothing as it stands left out (see `isHiddenParam`). With `all`, those too.
+export function paramPorts(node: GNode, graph?: Graph, all = false): PortDef[] {
   const d = node.data;
   if (d.kind === "effect") {
     const params = { ...defaultParamsFor(d.effect), ...d.params };
-    // Held to the tempo, its own speed does nothing: the beats it takes do.
-    const synced = typeof params.sync === "number" && params.sync > 0;
+    const painted = graph ? isPainted(node, graph) : false;
     return Object.entries(params)
-      .filter(([key]) => !(synced && TEMPO_KEYS.includes(key)))
+      .filter(([key]) => (all || !isHiddenParam(d.effect, key, d.params, { painted })))
       .flatMap(([key, value]): PortDef[] =>
       typeof value === "number"
-        ? [{ id: `p:${key}`, type: "value" as const, label: paramMetaFor(key).label, valueType: "number" as const }]
+        ? [{ id: `p:${key}`, type: "value" as const, label: paramLabel(key), valueType: "number" as const }]
         : isColor(value)
-          ? [{ id: `p:${key}`, type: "value" as const, label: paramMetaFor(key).label, valueType: "color" as const }]
+          ? [{ id: `p:${key}`, type: "value" as const, label: paramLabel(key), valueType: "color" as const }]
           : [],
     );
   }
@@ -215,28 +234,27 @@ export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | n
   const d = node.data;
   const inputs: PortDef[] = [];
   const outputs: PortDef[] = [];
-  if (d.kind === "mix") inputs.push({ id: "base", type: "look", label: "Under" }, { id: "top", type: "look", label: "Over" });
+  // Every look node has one output, the look; its look inputs come first,
+  // then its settings.
+  if (d.kind === "mix") inputs.push({ id: "base", type: "look", label: "Bottom" }, { id: "top", type: "look", label: "Top" });
   if (d.kind === "beat") inputs.push({ id: "look", type: "look", label: "Look" });
-  // A shape takes its colour from whatever is plugged in here.
-  const painted = isShape(node) && graph.wires.some((w) => w.to === node.id && w.toPort === "color");
-  if (isShape(node)) inputs.push({ id: "color", type: "look", label: "Colour" });
-  const slots = slotsOf(node);
-  for (const slot of slots) inputs.push({ id: slot.key, type: "look", label: slot.label });
-  // A look input stands in for the colour of the same name: its row shows
-  // that colour while no look is plugged in, so the colour has no row of its
-  // own — unless a modifier drives it, or one is being wired.
-  const lookInputs = new Set(inputs.filter((i) => i.type === "look").map((i) => i.id));
+  // A shape takes its colour from whatever is plugged in here; a two-colour
+  // colour takes a whole look in place of either colour.
+  const colours = d.kind === "effect" ? { ...defaultParamsFor(d.effect), ...d.params } : {};
+  const lookInput = (id: string, label: string): PortDef => ({ id, type: "look", label, accepts: isColor(colours[id]) ? "color" : undefined });
+  if (isShape(node)) inputs.push(lookInput("color", "Colour"));
+  for (const slot of slotsOf(node)) inputs.push(lookInput(slot.key, slot.label));
+  // Such an input is also where that colour is set and driven: the colour
+  // gets no row of its own.
+  const lookInputs = new Set(inputs.filter((i) => i.accepts).map((i) => i.id));
   if (isLook(d.kind)) {
-    outputs.push({ id: "look", type: "look", label: d.kind === "beat" ? "On beat" : "Look" });
-    for (const port of paramPorts(node)) {
+    outputs.push({ id: "look", type: "look", label: "Look" });
+    const shown = new Set(paramPorts(node, graph).map((p) => p.id));
+    for (const port of paramPorts(node, graph, true)) {
       const wired = graph.wires.some((w) => w.to === node.id && w.toPort === port.id);
-      // Painted, a shape's own colours no longer show: only its brightness does.
-      if (painted && port.valueType === "color" && !wired) continue;
-      const key = port.id.slice(2);
-      if (lookInputs.has(key) && !wired) {
-        const lookPlugged = graph.wires.some((w) => w.to === node.id && w.toPort === key);
-        if (lookPlugged || !(reveal === "any" || reveal === port.valueType)) continue;
-      }
+      // A setting that does nothing as things stand shows only while driven.
+      if (!shown.has(port.id) && !wired) continue;
+      if (lookInputs.has(port.id.slice(2))) continue;
       if (!node.folded || wired || reveal === "any" || reveal === port.valueType) inputs.push(port);
     }
   } else {
@@ -262,7 +280,9 @@ export function nodeHeight(node: GNode, ports: { inputs: PortDef[]; outputs: Por
 
 export function portOffset(ports: { inputs: PortDef[]; outputs: PortDef[] }, side: "in" | "out", portId: string) {
   if (side === "out") return { x: NODE_WIDTH, y: HEADER / 2 };
-  const row = Math.max(0, ports.inputs.findIndex((p) => p.id === portId));
+  // A driven colour lands on the look input that stands for it.
+  const at = ports.inputs.findIndex((p) => p.id === portId);
+  const row = Math.max(0, at >= 0 ? at : ports.inputs.findIndex((p) => p.accepts && `p:${p.id}` === portId));
   return { x: 0, y: HEADER + 4 + row * PORT_ROW + PORT_ROW / 2 };
 }
 
@@ -422,7 +442,14 @@ export function connect(
   const target = graph.nodes.find((n) => n.id === to);
   if (!source || !target || from === to) return { error: "" };
   const out = portsOf(source, graph, null).outputs.find((p) => p.id === fromPort);
-  const input = portsOf(target, graph, "any").inputs.find((p) => p.id === toPort);
+  const targetInputs = portsOf(target, graph, "any").inputs;
+  let input = targetInputs.find((p) => p.id === toPort);
+  // A modifier let go on a look input that stands for a colour drives that colour.
+  const standsFor = targetInputs.find((p) => p.accepts && (p.id === toPort || `p:${p.id}` === toPort));
+  if (out?.type === "value" && standsFor) {
+    toPort = `p:${standsFor.id}`;
+    input = { id: toPort, type: "value", label: standsFor.label, valueType: standsFor.accepts };
+  }
   if (!out || !input) return { error: "" };
   if (out.type !== input.type) {
     return { error: out.type === "look" ? "A look goes into a Look input or onto the timeline" : "A modifier goes into a parameter" };
@@ -674,7 +701,7 @@ export function isComposite(effect: string) {
 type Target = { node: string; port: string } | null;
 type Opened = { root: string; resolve: (path: string) => Target };
 
-const BLENDS: Blend[] = ["add", "lighten", "over", "multiply"];
+const BLENDS: Blend[] = ["add", "lighten", "over", "multiply", "cut"];
 const COLUMN = NODE_WIDTH + 70;
 const GAP = 22;
 

@@ -28,6 +28,11 @@ pub enum Ramp {
     /// Rings again, but square-on: the ramp is measured in steps sideways plus
     /// steps up, so it grows as a diamond rather than a circle.
     Diamond,
+    /// By the brightness of the shape it colours: its dim light takes
+    /// `start`, its bright light `end` — a white flame painted this way burns
+    /// red at the edges and yellow in the core. On its own, with no shape to
+    /// read, it lies as bands.
+    Brightness,
 }
 
 /// A color ramp over the rig, at any angle, optionally sweeping.
@@ -94,8 +99,9 @@ impl Gradient {
     }
 }
 
-impl Effect for Gradient {
-    fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
+impl Gradient {
+    /// Draws the ramp; `light` is the shape it colours, when there is one.
+    fn draw(&self, ctx: &RenderContext, light: Option<&Frame>, frame: &mut Frame) {
         let repeat = self.repeat.max(1e-4);
         let travel = ctx.time_seconds as f32 * self.speed;
 
@@ -114,7 +120,7 @@ impl Effect for Gradient {
         for (x, y) in self.corners() {
             let (rx, ry) = rotate(x, y);
             reach = reach.max(match self.ramp {
-                Ramp::Bands => rx.abs() * 2.0,
+                Ramp::Bands | Ramp::Brightness => rx.abs() * 2.0,
                 Ramp::Rings => (rx * rx + ry * ry).sqrt(),
                 Ramp::Diamond => rx.abs() + ry.abs(),
                 Ramp::Sweep => 1.0,
@@ -125,11 +131,12 @@ impl Effect for Gradient {
             let (x, y) = self.point(ctx, i);
             let (rx, ry) = rotate(x, y);
 
-            let position = match self.ramp {
-                Ramp::Bands => 0.5 + rx / reach,
-                Ramp::Rings => (rx * rx + ry * ry).sqrt() / reach,
-                Ramp::Diamond => (rx.abs() + ry.abs()) / reach,
-                Ramp::Sweep => (ry.atan2(rx) / TAU).rem_euclid(1.0),
+            let position = match (self.ramp, light.and_then(|l| l.get(i))) {
+                (Ramp::Brightness, Some(lit)) => lit.r.max(lit.g).max(lit.b).max(lit.w) as f32 / 255.0,
+                (Ramp::Bands | Ramp::Brightness, _) => 0.5 + rx / reach,
+                (Ramp::Rings, _) => (rx * rx + ry * ry).sqrt() / reach,
+                (Ramp::Diamond, _) => (rx.abs() + ry.abs()) / reach,
+                (Ramp::Sweep, _) => (ry.atan2(rx) / TAU).rem_euclid(1.0),
             };
 
             let scaled = position * repeat + self.offset + travel;
@@ -152,6 +159,17 @@ impl Effect for Gradient {
 
             let _ = frame.set(i, scale_pixel(lerp_pixel(self.start, self.end, t), self.intensity));
         }
+    }
+
+}
+
+impl Effect for Gradient {
+    fn render(&mut self, ctx: &RenderContext, frame: &mut Frame) {
+        self.draw(ctx, None, frame);
+    }
+
+    fn render_lit(&mut self, ctx: &RenderContext, light: &Frame, frame: &mut Frame) {
+        self.draw(ctx, Some(light), frame);
     }
 
     fn parameters(&self) -> serde_json::Value {
