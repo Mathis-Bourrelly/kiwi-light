@@ -123,6 +123,9 @@ function App() {
   });
   const [workbenchOpen, setWorkbenchOpen] = useState(() => localStorage.getItem(WORKBENCH_OPEN_KEY) !== "closed");
   const [workbenchLoad, setWorkbenchLoad] = useState<WorkbenchLoad | null>(null);
+  // On the Shows tab the right-hand column holds the show being built instead
+  // of the workbench; the Shows tab draws into this element.
+  const [showDock, setShowDock] = useState<HTMLDivElement | null>(null);
   const [workbenchDirty, setWorkbenchDirty] = useState(false);
   const [presetsVersion, setPresetsVersion] = useState(0);
   const [sequenceNames, setSequenceNames] = useState<string[]>([]);
@@ -649,7 +652,9 @@ function App() {
               </>
             )}
 
-            {activeTab === "sequences" && <SequenceEditor effects={effects} onChanged={refreshCues} />}
+            {activeTab === "sequences" && (
+              <SequenceEditor effects={effects} dock={showDock} presetsVersion={presetsVersion} onChanged={refreshCues} />
+            )}
 
             {activeTab === "effects" && (
               <EffectLibrary
@@ -1094,35 +1099,45 @@ function App() {
             )}
           </div>
         </div>
-        {workbenchOpen ? (
+        {activeTab === "sequences" && (
           <>
             <div className="workbench-resizer" onMouseDown={onWorkbenchResizeStart} />
-            <div className="workbench" style={{ width: workbenchWidth }}>
-              <div className="workbench-header">
-                <span className="workbench-title">Workbench</span>
-                {workbenchDirty && (
-                  <span className="preset-dirty" title="Unsaved changes">
-                    ●
-                  </span>
-                )}
-                <button className="workbench-collapse" onClick={() => setWorkbenchOpen(false)} title="Hide the workbench">
-                  ›
-                </button>
-              </div>
-              <Workbench
-                effects={effects}
-                request={workbenchLoad}
-                onRequestHandled={() => setWorkbenchLoad(null)}
-                onDirtyChange={setWorkbenchDirty}
-                onPresetsChanged={() => setPresetsVersion((version) => version + 1)}
-              />
-            </div>
+            <div className="workbench show-dock" style={{ width: workbenchWidth }} ref={setShowDock} />
           </>
-        ) : (
-          <button className="workbench-reopen" onClick={() => setWorkbenchOpen(true)} title="Show the workbench">
-            ‹ Workbench
-          </button>
         )}
+        {/* Hidden rather than unmounted on the Shows tab: a look half-built on
+            the workbench must still be there when you come back. */}
+        <div style={{ display: activeTab === "sequences" ? "none" : "contents" }}>
+          {workbenchOpen ? (
+            <>
+              <div className="workbench-resizer" onMouseDown={onWorkbenchResizeStart} />
+              <div className="workbench" style={{ width: workbenchWidth }}>
+                <div className="workbench-header">
+                  <span className="workbench-title">Workbench</span>
+                  {workbenchDirty && (
+                    <span className="preset-dirty" title="Unsaved changes">
+                      ●
+                    </span>
+                  )}
+                  <button className="workbench-collapse" onClick={() => setWorkbenchOpen(false)} title="Hide the workbench">
+                    ›
+                  </button>
+                </div>
+                <Workbench
+                  effects={effects}
+                  request={workbenchLoad}
+                  onRequestHandled={() => setWorkbenchLoad(null)}
+                  onDirtyChange={setWorkbenchDirty}
+                  onPresetsChanged={() => setPresetsVersion((version) => version + 1)}
+                />
+              </div>
+            </>
+          ) : (
+            <button className="workbench-reopen" onClick={() => setWorkbenchOpen(true)} title="Show the workbench">
+              ‹ Workbench
+            </button>
+          )}
+        </div>
       </div>
 
       {showSettings && (

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { defaultParamsFor, effectLabel } from "./effectDefaults";
-import EffectPicker from "./EffectPicker";
+import { defaultParamsFor, effectLabel, effectsByCategory } from "./effectDefaults";
 import EffectThumbnail from "./EffectThumbnail";
 import Panel from "./Panel";
 import ParamsForm from "./ParamsForm";
@@ -12,7 +12,8 @@ type Transition = { type: "cut" } | { type: "fade"; duration_seconds: number };
 type Step = { name: string; effect: EffectSpec; transition: Transition; hold_seconds: number | null };
 type Ending = { type: "loop" } | { type: "hold_last" } | { type: "go_to_cue"; name: string };
 type Sequence = { name: string; steps: Step[]; ending: Ending };
-type PresetDetail = { name: string; effect: EffectSpec };
+/// Anything that can become a step: a preset, or a bare effect.
+type Look = { name: string; effect: EffectSpec };
 
 type Status = {
   name: string | null;
@@ -23,23 +24,65 @@ type Status = {
   waiting_for_go: boolean;
 };
 
+/// What is being dragged: a look from the palette, or a node of the show
+/// being moved to another place in it.
+type DragSource = { kind: "look"; look: Look } | { kind: "node"; index: number };
+type Drag = { source: DragSource; look: Look; x: number; y: number };
+
 interface Props {
   effects: string[];
+  /// The right-hand column the show is drawn in, owned by the app layout.
+  dock: HTMLElement | null;
+  /// Bumped when presets change elsewhere, so the palette reloads.
+  presetsVersion: number;
   onChanged: () => void;
 }
 
 const DEFAULT_HOLD = 4;
+/// What one click on a transition or a hold steps through. A precise value
+/// can still be typed in the open node.
+const FADE_STEPS = [0.5, 1, 2, 4];
+const HOLD_STEPS = [2, 4, 8, 16, 30];
+/// How far the pointer has to travel before a press becomes a drag, so a
+/// click still just clicks.
+const DRAG_THRESHOLD = 5;
+/// Edits are saved on their own, a moment after the last one.
+const SAVE_DELAY_MS = 300;
 
-function newStep(effect: string, params: Record<string, unknown>, name: string): Step {
-  return { name, effect: { effect, params }, transition: { type: "cut" }, hold_seconds: DEFAULT_HOLD };
+function stepFrom(look: Look): Step {
+  return {
+    name: look.name,
+    effect: { effect: look.effect.effect, params: structuredClone(look.effect.params ?? {}) },
+    transition: { type: "fade", duration_seconds: 1 },
+    hold_seconds: DEFAULT_HOLD,
+  };
 }
 
-function newSequence(): Sequence {
-  return { name: "", steps: [newStep("solid", defaultParamsFor("solid"), "Step 1")], ending: { type: "loop" } };
+function nextTransition(transition: Transition): Transition {
+  if (transition.type === "cut") return { type: "fade", duration_seconds: FADE_STEPS[0] };
+  const next = FADE_STEPS.find((seconds) => seconds > transition.duration_seconds + 1e-6);
+  return next === undefined ? { type: "cut" } : { type: "fade", duration_seconds: next };
 }
 
-/// Total run time, or null as soon as one step waits for a GO — an open-ended
-/// sequence has no duration to show.
+function nextHold(hold: number | null): number | null {
+  if (hold === null) return HOLD_STEPS[0];
+  return HOLD_STEPS.find((seconds) => seconds > hold + 1e-6) ?? null;
+}
+
+function nextEnding(ending: Ending, cues: string[]): Ending {
+  if (ending.type === "loop") return { type: "hold_last" };
+  if (ending.type === "hold_last") return cues.length > 0 ? { type: "go_to_cue", name: cues[0] } : { type: "loop" };
+  const at = cues.indexOf(ending.name);
+  return at >= 0 && at + 1 < cues.length ? { type: "go_to_cue", name: cues[at + 1] } : { type: "loop" };
+}
+
+function endingLabel(ending: Ending): string {
+  if (ending.type === "loop") return "↺ Back to the start";
+  if (ending.type === "hold_last") return "■ Hold the last look";
+  return `→ Cue "${ending.name}"`;
+}
+
+/// Total run time, or null as soon as one step waits for a GO.
 function totalSeconds(sequence: Sequence): number | null {
   let total = 0;
   for (const step of sequence.steps) {
@@ -54,41 +97,84 @@ function describe(seconds: number): string {
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
 }
 
-export default function SequenceEditor({ effects, onChanged }: Props) {
+function savedName(sequence: Sequence): string {
+  return sequence.name.trim() || "Untitled";
+}
+
+function freshShowName(sequences: Sequence[]): string {
+  let n = sequences.length + 1;
+  while (sequences.some((s) => s.name === `Show ${n}`)) n++;
+  return `Show ${n}`;
+}
+
+/// Shows, built as a chain of nodes.
+///
+/// The left side is a palette: the shows, and every look that can go in one.
+/// The show itself is drawn in the right-hand column: a wire running from
+/// Start to the ending, a node per look and a small transition module on the
+/// wire before each one. Looks are dragged in, nodes are dragged to reorder,
+/// and a click on a module steps through its values — no menus, and nothing to
+/// save: every change is kept as it is made.
+export default function SequenceEditor({ effects, dock, presetsVersion, onChanged }: Props) {
   const [sequences, setSequences] = useState<Sequence[]>([]);
-  const [presets, setPresets] = useState<PresetDetail[]>([]);
+  const [presets, setPresets] = useState<Look[]>([]);
+  const [myPresets, setMyPresets] = useState<Look[]>([]);
   const [cueNames, setCueNames] = useState<string[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
 
-  // null = nothing open, -1 = a sequence that has never been saved.
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [draft, setDraft] = useState<Sequence>(newSequence());
-  const [selectedStep, setSelectedStep] = useState(0);
-  const [dirty, setDirty] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [draft, setDraft] = useState<Sequence | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+
+  const flowRef = useRef<HTMLDivElement | null>(null);
+  const draftRef = useRef<Sequence | null>(null);
+  draftRef.current = draft;
+  const saveTimer = useRef<number | null>(null);
+  const pendingSave = useRef<{ index: number; sequence: Sequence } | null>(null);
 
   const preview = useLivePreview();
-  // A preview stops whatever sequence is running, so it is only ever sent on a
-  // deliberate edit — never as a side effect of the list refreshing.
-  const previewing = useRef(false);
 
-  async function refresh() {
-    const [loaded, loadedPresets, loadedCues] = await Promise.all([
-      invoke<Sequence[]>("get_sequences"),
-      invoke<PresetDetail[]>("get_presets_detailed"),
+  async function loadLooks() {
+    const [loadedPresets, loadedMine, loadedCues] = await Promise.all([
+      invoke<Look[]>("get_presets_detailed"),
+      invoke<Look[]>("get_my_presets"),
       invoke<string[]>("list_cues"),
     ]);
-    setSequences(loaded);
     setPresets(loadedPresets);
+    setMyPresets(loadedMine);
     setCueNames(loadedCues);
   }
 
+  function openFrom(list: Sequence[], index: number | null) {
+    if (index === null || !list[index]) {
+      setOpenIndex(null);
+      setDraft(null);
+    } else {
+      setOpenIndex(index);
+      setDraft(structuredClone(list[index]));
+    }
+    setSelected(null);
+  }
+
   useEffect(() => {
-    refresh();
+    (async () => {
+      const loaded = await invoke<Sequence[]>("get_sequences");
+      setSequences(loaded);
+      openFrom(loaded, loaded.length > 0 ? 0 : null);
+    })();
+    return () => {
+      flushSave();
+    };
   }, []);
 
-  // The panel has to follow a sequence somebody else started — from OBS, or
-  // from the GO button — not just the ones launched from here.
+  useEffect(() => {
+    loadLooks();
+  }, [presetsVersion]);
+
+  // Follows a show somebody else started too — from OBS, or from GO.
   useEffect(() => {
     const timer = window.setInterval(async () => {
       setStatus(await invoke<Status>("get_sequence_status"));
@@ -96,122 +182,50 @@ export default function SequenceEditor({ effects, onChanged }: Props) {
     return () => window.clearInterval(timer);
   }, []);
 
-  function edit(next: Sequence) {
-    setDraft(next);
-    setDirty(true);
-    setNotice(null);
-  }
+  // ---------------------------------------------------------------- saving
 
-  function openSequence(index: number) {
-    setDraft(structuredClone(sequences[index]));
-    setEditingIndex(index);
-    setSelectedStep(0);
-    setDirty(false);
-    setNotice(null);
-  }
-
-  function openNew() {
-    setDraft(newSequence());
-    setEditingIndex(-1);
-    setSelectedStep(0);
-    setDirty(false);
-    setNotice(null);
-  }
-
-  function closeEditor() {
-    setEditingIndex(null);
-    setDirty(false);
-    setNotice(null);
-  }
-
-  function selectStep(index: number) {
-    setSelectedStep(index);
-    const step = draft.steps[index];
-    if (step && previewing.current) preview.now(step.effect.effect, step.effect.params);
-  }
-
-  function patchStep(index: number, changes: Partial<Step>) {
-    const steps = draft.steps.map((step, i) => (i === index ? { ...step, ...changes } : step));
-    edit({ ...draft, steps });
-  }
-
-  function setStepParams(index: number, params: Record<string, unknown>) {
-    const step = draft.steps[index];
-    patchStep(index, { effect: { ...step.effect, params } });
-    previewing.current = true;
-    preview.schedule(step.effect.effect, params);
-  }
-
-  function setStepEffect(index: number, effect: string) {
-    const params = defaultParamsFor(effect);
-    patchStep(index, { effect: { effect, params } });
-    previewing.current = true;
-    preview.now(effect, params);
-  }
-
-  function addStep(step: Step) {
-    const steps = [...draft.steps, step];
-    edit({ ...draft, steps });
-    setSelectedStep(steps.length - 1);
-  }
-
-  function addFromPreset(preset: PresetDetail) {
-    addStep({
-      name: preset.name,
-      effect: { effect: preset.effect.effect, params: preset.effect.params ?? {} },
-      transition: { type: "fade", duration_seconds: 1 },
-      hold_seconds: DEFAULT_HOLD,
+  async function flushSave() {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const pending = pendingSave.current;
+    pendingSave.current = null;
+    if (!pending) return;
+    await invoke("update_sequence", {
+      index: pending.index,
+      sequence: { ...pending.sequence, name: savedName(pending.sequence) },
     });
-  }
-
-  function removeStep(index: number) {
-    if (draft.steps.length <= 1) return;
-    const steps = draft.steps.filter((_, i) => i !== index);
-    edit({ ...draft, steps });
-    setSelectedStep(Math.min(index, steps.length - 1));
-  }
-
-  function duplicateStep(index: number) {
-    const steps = [...draft.steps];
-    steps.splice(index + 1, 0, structuredClone(draft.steps[index]));
-    edit({ ...draft, steps });
-    setSelectedStep(index + 1);
-  }
-
-  function moveStep(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= draft.steps.length) return;
-    const steps = [...draft.steps];
-    [steps[index], steps[target]] = [steps[target], steps[index]];
-    edit({ ...draft, steps });
-    setSelectedStep(target);
-  }
-
-  async function saveChanges() {
-    if (editingIndex === null || editingIndex < 0) return;
-    const sequence = { ...draft, name: draft.name.trim() || "Untitled" };
-    await invoke("update_sequence", { index: editingIndex, sequence });
-    setDraft(sequence);
-    setDirty(false);
-    setNotice("Saved");
-    await refresh();
     onChanged();
   }
 
-  async function saveAsNew() {
-    const sequence = { ...draft, name: draft.name.trim() || "New sequence" };
+  function edit(next: Sequence) {
+    setDraft(next);
+    if (openIndex === null) return;
+    const index = openIndex;
+    setSequences((list) => list.map((s, i) => (i === index ? { ...next, name: savedName(next) } : s)));
+    pendingSave.current = { index, sequence: next };
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(flushSave, SAVE_DELAY_MS);
+  }
+
+  // ----------------------------------------------------------------- shows
+
+  async function open(index: number) {
+    await flushSave();
+    openFrom(sequences, index);
+  }
+
+  async function createShow(steps: Step[]) {
+    await flushSave();
+    const sequence: Sequence = { name: freshShowName(sequences), steps, ending: { type: "loop" } };
     await invoke("add_sequence", { sequence });
     const loaded = await invoke<Sequence[]>("get_sequences");
     setSequences(loaded);
-    setDraft(sequence);
-    setEditingIndex(loaded.length - 1);
-    setDirty(false);
-    setNotice("Saved as a new sequence");
+    openFrom(loaded, loaded.length - 1);
     onChanged();
   }
 
   async function play(index: number) {
-    previewing.current = false;
+    await flushSave();
     await invoke("play_sequence", { index });
     setStatus(await invoke<Status>("get_sequence_status"));
   }
@@ -221,262 +235,448 @@ export default function SequenceEditor({ effects, onChanged }: Props) {
     setStatus(await invoke<Status>("get_sequence_status"));
   }
 
+  async function duplicate(index: number) {
+    await flushSave();
+    await invoke("duplicate_sequence", { index });
+    setSequences(await invoke<Sequence[]>("get_sequences"));
+  }
+
   async function remove(index: number) {
-    if (!window.confirm(`Delete sequence "${sequences[index].name}"?`)) return;
+    if (!window.confirm(`Delete the show "${sequences[index].name}"?`)) return;
+    await flushSave();
     await invoke("remove_sequence", { index });
-    if (editingIndex === index) closeEditor();
-    await refresh();
+    const loaded = await invoke<Sequence[]>("get_sequences");
+    setSequences(loaded);
+    if (openIndex === index) openFrom(loaded, loaded.length > 0 ? Math.min(index, loaded.length - 1) : null);
+    else if (openIndex !== null && openIndex > index) setOpenIndex(openIndex - 1);
     onChanged();
   }
 
-  async function duplicate(index: number) {
-    await invoke("duplicate_sequence", { index });
-    await refresh();
+  // ----------------------------------------------------------------- steps
+
+  function patchStep(index: number, changes: Partial<Step>) {
+    if (!draft) return;
+    edit({ ...draft, steps: draft.steps.map((step, i) => (i === index ? { ...step, ...changes } : step)) });
   }
 
-  const step = draft.steps[selectedStep];
-  const runtime = totalSeconds(draft);
+  function removeStep(index: number) {
+    if (!draft) return;
+    edit({ ...draft, steps: draft.steps.filter((_, i) => i !== index) });
+    setSelected(null);
+  }
+
+  function duplicateStep(index: number) {
+    if (!draft) return;
+    const steps = [...draft.steps];
+    steps.splice(index + 1, 0, structuredClone(draft.steps[index]));
+    edit({ ...draft, steps });
+    setSelected(index + 1);
+  }
+
+  function setStepParams(index: number, params: Record<string, unknown>) {
+    if (!draft) return;
+    const step = draft.steps[index];
+    patchStep(index, { effect: { ...step.effect, params } });
+    preview.schedule(step.effect.effect, params);
+  }
+
+  function addLook(look: Look, at?: number) {
+    const current = draftRef.current;
+    if (!current) {
+      createShow([stepFrom(look)]);
+      return;
+    }
+    const steps = [...current.steps];
+    const index = at ?? steps.length;
+    steps.splice(index, 0, stepFrom(look));
+    edit({ ...current, steps });
+    setSelected(null);
+  }
+
+  function moveStep(from: number, to: number) {
+    const current = draftRef.current;
+    if (!current) return;
+    const steps = [...current.steps];
+    const [moved] = steps.splice(from, 1);
+    steps.splice(to > from ? to - 1 : to, 0, moved);
+    edit({ ...current, steps });
+    setSelected(null);
+  }
+
+  function selectNode(index: number) {
+    const next = selected === index ? null : index;
+    setSelected(next);
+    // Showing a look on the rig stops a running show, so a click only does it
+    // while nothing is playing.
+    const step = draftRef.current?.steps[index];
+    if (next !== null && step && !status?.name) preview.now(step.effect.effect, step.effect.params);
+  }
+
+  // Delete removes the open node, unless a field has the keyboard.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (selected === null || (event.key !== "Delete" && event.key !== "Backspace")) return;
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      event.preventDefault();
+      removeStep(selected);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selected, draft]);
+
+  // ------------------------------------------------------------- dragging
+
+  /// Where a drop at this point would land in the show, or null if the
+  /// pointer is not over the column, or a node would not move.
+  function dropIndexAt(x: number, y: number, source: DragSource): number | null {
+    const flow = flowRef.current;
+    if (!flow) return null;
+    const box = flow.getBoundingClientRect();
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+
+    // Scroll a long show while hovering near its top or bottom edge.
+    if (y < box.top + 40) flow.scrollTop -= 12;
+    else if (y > box.bottom - 40) flow.scrollTop += 12;
+
+    const nodes = Array.from(flow.querySelectorAll<HTMLElement>("[data-node-index]"));
+    let index = nodes.length;
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i].getBoundingClientRect();
+      if (y < node.top + node.height / 2) {
+        index = i;
+        break;
+      }
+    }
+    if (source.kind === "node" && (index === source.index || index === source.index + 1)) return null;
+    return index;
+  }
+
+  /// Arms a press: past a few pixels of travel it becomes a drag, otherwise
+  /// it was a click. Pointer events rather than HTML drag and drop, which the
+  /// desktop webview keeps for dropping files onto the window.
+  function arm(event: React.PointerEvent, source: DragSource, look: Look, onClick: () => void) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let started = false;
+    let target: number | null = null;
+
+    function move(e: PointerEvent) {
+      if (!started) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < DRAG_THRESHOLD) return;
+        started = true;
+        document.body.classList.add("dragging-look");
+      }
+      setDrag({ source, look, x: e.clientX, y: e.clientY });
+      target = dropIndexAt(e.clientX, e.clientY, source);
+      setDropIndex(target);
+    }
+
+    function finish(e: PointerEvent) {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      document.body.classList.remove("dragging-look");
+      if (!started) {
+        if (e.type === "pointerup") onClick();
+        return;
+      }
+      setDrag(null);
+      setDropIndex(null);
+      if (e.type !== "pointerup" || target === null) return;
+      if (source.kind === "look") addLook(source.look, target);
+      else moveStep(source.index, target);
+    }
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  }
+
+  function lookTile(look: Look, key: string) {
+    return (
+      <div
+        key={key}
+        className="look-tile"
+        title="Drag it into the show · double-click adds it at the end"
+        onPointerDown={(e) =>
+          arm(e, { kind: "look", look }, look, () => preview.now(look.effect.effect, look.effect.params ?? {}))
+        }
+        onDoubleClick={() => addLook(look)}
+      >
+        <EffectThumbnail effect={look.effect.effect} params={look.effect.params ?? {}} />
+        <span className="effect-tile-name">{look.name}</span>
+      </div>
+    );
+  }
+
+  // ------------------------------------------------------------- the column
+
   const running = status?.name ?? null;
+  const isRunning = draft !== null && running === savedName(draft);
+  const runtime = draft ? totalSeconds(draft) : null;
+  // A button inside a node must not start dragging the node.
+  const keepPress = (e: React.PointerEvent) => e.stopPropagation();
+
+  function dropMarker(index: number) {
+    return dropIndex === index ? <div className="flow-drop-marker" /> : null;
+  }
+
+  const column = (
+    <div className="show-column">
+      {draft === null || openIndex === null ? (
+        <div className={`show-flow${drag ? " receiving" : ""}`} ref={flowRef}>
+          <div className="flow-empty">
+            {drag ? "Drop it here to start a new show" : "Open a show on the left, or drag a look here to start one."}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="show-head">
+            <input
+              className="show-name"
+              value={draft.name}
+              onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
+              placeholder="Show name"
+              title="Give it the name of an OBS scene and that scene starts it"
+            />
+            <div className="show-head-row">
+              {isRunning ? (
+                <button className="btn-danger" onClick={stop}>
+                  ■ Stop
+                </button>
+              ) : (
+                <button className="btn-primary" onClick={() => play(openIndex)} disabled={draft.steps.length === 0}>
+                  ▶ Play
+                </button>
+              )}
+              <span className="hint">
+                {draft.steps.length} {draft.steps.length === 1 ? "look" : "looks"} ·{" "}
+                {runtime === null ? "runs until GO" : describe(runtime)}
+                {isRunning && status?.waiting_for_go && " · waiting for GO"}
+              </span>
+            </div>
+          </div>
+
+          <div className={`show-flow${drag ? " receiving" : ""}`} ref={flowRef}>
+            <div className="flow-terminal">● Start</div>
+
+            {draft.steps.map((step, index) => {
+              const playing = isRunning && status?.step === index;
+              const open = selected === index;
+              const fade = step.transition.type === "fade" ? step.transition.duration_seconds : null;
+              const dragged = drag?.source.kind === "node" && drag.source.index === index;
+              return (
+                <Fragment key={index}>
+                  <div className="flow-link">
+                    {dropMarker(index)}
+                    <button
+                      className={`flow-transition${fade === null ? " cut" : ""}`}
+                      onClick={() => patchStep(index, { transition: nextTransition(step.transition) })}
+                      title="How this look comes in — click to change"
+                    >
+                      {fade === null ? "✂ Cut" : `◐ Fade ${fade}s`}
+                    </button>
+                  </div>
+
+                  <div
+                    data-node-index={index}
+                    className={`flow-node${open ? " open" : ""}${playing ? " playing" : ""}${dragged ? " dragged" : ""}`}
+                  >
+                    <div
+                      className="flow-node-head"
+                      onPointerDown={(e) =>
+                        arm(e, { kind: "node", index }, { name: step.name, effect: step.effect }, () => selectNode(index))
+                      }
+                      title="Click to open · drag to move"
+                    >
+                      <span className="flow-node-number">{index + 1}</span>
+                      <EffectThumbnail effect={step.effect.effect} params={step.effect.params} />
+                      <span className="flow-node-text">
+                        <span className="flow-node-name">{step.name || effectLabel(step.effect.effect)}</span>
+                        <span className="flow-node-meta">{effectLabel(step.effect.effect)}</span>
+                      </span>
+                      <button
+                        className={`flow-hold${step.hold_seconds === null ? " go" : ""}`}
+                        onPointerDown={keepPress}
+                        onClick={() => patchStep(index, { hold_seconds: nextHold(step.hold_seconds) })}
+                        title="How long it stays — click to change. GO waits for the operator."
+                      >
+                        {step.hold_seconds === null ? "⏸ GO" : `⏱ ${describe(step.hold_seconds)}`}
+                      </button>
+                      <span className="flow-node-tools">
+                        <button onPointerDown={keepPress} onClick={() => duplicateStep(index)} title="Duplicate">
+                          ⧉
+                        </button>
+                        <button onPointerDown={keepPress} onClick={() => removeStep(index)} title="Remove (Delete)">
+                          ✕
+                        </button>
+                      </span>
+                    </div>
+
+                    {playing && status?.hold_seconds != null && status.elapsed_seconds != null && (
+                      <div className="flow-node-progress">
+                        <div style={{ width: `${Math.min(100, (status.elapsed_seconds / status.hold_seconds) * 100)}%` }} />
+                      </div>
+                    )}
+
+                    {open && (
+                      <div className="flow-node-detail">
+                        <input
+                          value={step.name}
+                          onChange={(e) => patchStep(index, { name: e.currentTarget.value })}
+                          placeholder="Name"
+                        />
+                        <div className="flow-detail-row">
+                          <label>Stays</label>
+                          <input
+                            type="number"
+                            min={0}
+                            step={0.5}
+                            value={step.hold_seconds ?? ""}
+                            placeholder="GO"
+                            onChange={(e) => {
+                              const raw = e.currentTarget.value;
+                              patchStep(index, { hold_seconds: raw === "" ? null : Number(raw) });
+                            }}
+                          />
+                          <span>s</span>
+                          <label>Fade in</label>
+                          <input
+                            type="number"
+                            min={0}
+                            step={0.1}
+                            value={fade ?? 0}
+                            onChange={(e) => {
+                              const seconds = Number(e.currentTarget.value);
+                              patchStep(index, {
+                                transition: seconds > 0 ? { type: "fade", duration_seconds: seconds } : { type: "cut" },
+                              });
+                            }}
+                          />
+                          <span>s</span>
+                        </div>
+                        <ParamsForm
+                          effect={step.effect.effect}
+                          params={step.effect.params}
+                          onChange={(params) => setStepParams(index, params)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </Fragment>
+              );
+            })}
+
+            <div className="flow-link flow-link-end">
+              {dropMarker(draft.steps.length)}
+              {draft.steps.length === 0 && <div className="flow-empty">Drag looks here from the left</div>}
+            </div>
+
+            <button
+              className="flow-terminal flow-ending"
+              onClick={() => edit({ ...draft, ending: nextEnding(draft.ending, cueNames) })}
+              title="What happens after the last look — click to change"
+            >
+              {endingLabel(draft.ending)}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  // ------------------------------------------------------------- the palette
 
   return (
     <>
-      <Panel id="shows.list" title="Sequences" badge={`${sequences.length}`}>
-        <p className="hint">
-          A sequence plays its steps one after another — the light show an OBS scene fires off. Leave a step's hold empty
-          to park there until GO.
-        </p>
-
-        {running && (
-          <div className="sequence-now">
-            <span className="sequence-now-name">▶ {running}</span>
-            <span className="sequence-now-step">
-              Step {(status?.step ?? 0) + 1} / {status?.steps ?? 0}
-              {status?.waiting_for_go && " — waiting for GO"}
-            </span>
-            {status?.hold_seconds != null && status.elapsed_seconds != null && (
-              <div className="sequence-progress">
-                <div
-                  className="sequence-progress-fill"
-                  style={{ width: `${Math.min(100, (status.elapsed_seconds / status.hold_seconds) * 100)}%` }}
-                />
-              </div>
-            )}
-            <button onClick={stop}>Stop</button>
-          </div>
-        )}
-
+      <Panel id="shows.list" title="Shows" badge={`${sequences.length}`}>
         <ul className="cue-editor-list">
-          {sequences.map((sequence, index) => (
-            <li key={index} className={editingIndex === index ? "selected" : ""}>
-              <button className="cue-editor-open" onClick={() => openSequence(index)} title="Open for editing">
-                <EffectThumbnail effect={sequence.steps[0]?.effect.effect ?? "solid"} params={sequence.steps[0]?.effect.params ?? {}} />
-                <span className="cue-editor-name">{sequence.name}</span>
-                <span className="cue-editor-meta">
-                  {sequence.steps.length} steps
-                  {totalSeconds(sequence) !== null ? ` · ${describe(totalSeconds(sequence)!)}` : " · manual"}
-                </span>
-              </button>
-              <div className="cue-row-buttons">
-                <button className="btn-primary" onClick={() => play(index)}>
-                  Play
+          {sequences.map((sequence, index) => {
+            const total = totalSeconds(sequence);
+            const playing = running === sequence.name;
+            return (
+              <li key={index} className={openIndex === index ? "selected" : ""}>
+                <button className="cue-editor-open" onClick={() => open(index)} title="Open it in the right column">
+                  <EffectThumbnail
+                    effect={sequence.steps[0]?.effect.effect ?? "solid"}
+                    params={sequence.steps[0]?.effect.params ?? {}}
+                  />
+                  <span className="cue-editor-name">
+                    {playing && "▶ "}
+                    {sequence.name}
+                  </span>
+                  <span className="cue-editor-meta">
+                    {sequence.steps.length} looks · {total === null ? "manual" : describe(total)}
+                  </span>
                 </button>
-                <button onClick={() => duplicate(index)}>Duplicate</button>
-                <button onClick={() => remove(index)}>Delete</button>
-              </div>
-            </li>
-          ))}
+                <div className="cue-row-buttons">
+                  {playing ? (
+                    <button className="btn-danger" onClick={stop} title="Stop">
+                      ■
+                    </button>
+                  ) : (
+                    <button className="btn-primary" onClick={() => play(index)} title="Play">
+                      ▶
+                    </button>
+                  )}
+                  <button onClick={() => duplicate(index)} title="Duplicate">
+                    ⧉
+                  </button>
+                  <button onClick={() => remove(index)} title="Delete">
+                    ✕
+                  </button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
-        {sequences.length === 0 && <p className="hint">No sequences yet.</p>}
-        <button className="btn-primary" onClick={openNew}>
-          New sequence
+        <button className="btn-primary" onClick={() => createShow([])}>
+          + New show
         </button>
       </Panel>
 
-      {editingIndex !== null && (
-        <Panel
-          id="shows.editor"
-          title={editingIndex >= 0 ? "Editing sequence" : "New sequence"}
-          badge={
-            <>
-              {dirty && (
-                <span className="preset-dirty" title="Unsaved changes">
-                  ●
-                </span>
-              )}
-              {notice && <span className="preset-saved">{notice}</span>}
-            </>
-          }
-        >
-          <div className="cue-form">
-            <input
-              value={draft.name}
-              onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
-              placeholder="Sequence name — match your OBS scene name to fire it automatically"
-            />
+      <p className="hint shows-hint">
+        Drag a look into the show on the right, between two nodes or at the end. Double-click adds it at the end; a
+        click shows it on the rig.
+      </p>
 
-            <div className="settings-row">
-              <label>At the end</label>
-              <select
-                value={draft.ending.type}
-                onChange={(e) => {
-                  const type = e.currentTarget.value as Ending["type"];
-                  edit({
-                    ...draft,
-                    ending: type === "go_to_cue" ? { type, name: cueNames[0] ?? "" } : { type },
-                  });
-                }}
-              >
-                <option value="loop">Loop from the start</option>
-                <option value="hold_last">Hold the last step</option>
-                <option value="go_to_cue">Go to a cue</option>
-              </select>
-              {draft.ending.type === "go_to_cue" && (
-                <select
-                  value={draft.ending.name}
-                  onChange={(e) => edit({ ...draft, ending: { type: "go_to_cue", name: e.currentTarget.value } })}
-                >
-                  {cueNames.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <span className="hint">{runtime === null ? "Runs until GO" : `Total ${describe(runtime)}`}</span>
-            </div>
+      <Panel id="shows.looks.mine" title="My presets" badge={`${myPresets.length}`}>
+        <div className="effect-tiles">{myPresets.map((look, i) => lookTile(look, `mine-${i}`))}</div>
+        {myPresets.length === 0 && <p className="hint">Presets you save on the workbench show up here.</p>}
+      </Panel>
 
-            <ol className="step-list">
-              {draft.steps.map((s, index) => (
-                <li key={index} className={index === selectedStep ? "selected" : ""}>
-                  <button className="step-open" onClick={() => selectStep(index)}>
-                    <span className="step-number">{index + 1}</span>
-                    <EffectThumbnail effect={s.effect.effect} params={s.effect.params} />
-                    <span className="step-text">
-                      <span className="cue-editor-name">{s.name || effectLabel(s.effect.effect)}</span>
-                      <span className="cue-editor-meta">
-                        {effectLabel(s.effect.effect)}
-                        {s.transition.type === "fade" ? ` · fade ${s.transition.duration_seconds}s` : " · cut"}
-                        {s.hold_seconds === null ? " · waits for GO" : ` · ${describe(s.hold_seconds)}`}
-                      </span>
-                    </span>
-                  </button>
-                  <div className="cue-row-buttons">
-                    <button onClick={() => moveStep(index, -1)} disabled={index === 0} title="Move up">
-                      ↑
-                    </button>
-                    <button onClick={() => moveStep(index, 1)} disabled={index === draft.steps.length - 1} title="Move down">
-                      ↓
-                    </button>
-                    <button onClick={() => duplicateStep(index)}>Duplicate</button>
-                    <button onClick={() => removeStep(index)} disabled={draft.steps.length <= 1}>
-                      Delete
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ol>
+      <Panel id="shows.looks.show" title="Presets in this show" badge={`${presets.length}`}>
+        <div className="effect-tiles">{presets.map((look, i) => lookTile(look, `show-${i}`))}</div>
+      </Panel>
 
-            <div className="effect-picker">
-              <button onClick={() => addStep(newStep("solid", defaultParamsFor("solid"), `Step ${draft.steps.length + 1}`))}>
-                Add step
-              </button>
-              {presets.length > 0 && (
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const preset = presets[Number(e.currentTarget.value)];
-                    if (preset) addFromPreset(preset);
-                    e.currentTarget.value = "";
-                  }}
-                >
-                  <option value="">Add step from preset…</option>
-                  {presets.map((preset, index) => (
-                    <option key={index} value={index}>
-                      {preset.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {step && (
-              <div className="step-detail">
-                <h3>Step {selectedStep + 1}</h3>
-
-                <input
-                  value={step.name}
-                  onChange={(e) => patchStep(selectedStep, { name: e.currentTarget.value })}
-                  placeholder="Step name"
-                />
-
-                <div className="settings-row">
-                  <label>Hold</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.1}
-                    value={step.hold_seconds ?? ""}
-                    placeholder="GO"
-                    onChange={(e) => {
-                      const raw = e.currentTarget.value;
-                      patchStep(selectedStep, { hold_seconds: raw === "" ? null : Number(raw) });
-                    }}
-                  />
-                  <span className="hint">seconds — leave empty to wait for GO</span>
-                </div>
-
-                <div className="settings-row">
-                  <label>Coming in</label>
-                  <select
-                    value={step.transition.type}
-                    onChange={(e) =>
-                      patchStep(selectedStep, {
-                        transition:
-                          e.currentTarget.value === "fade" ? { type: "fade", duration_seconds: 1 } : { type: "cut" },
-                      })
-                    }
-                  >
-                    <option value="cut">Cut</option>
-                    <option value="fade">Fade</option>
-                  </select>
-                  {step.transition.type === "fade" && (
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      value={step.transition.duration_seconds}
-                      onChange={(e) =>
-                        patchStep(selectedStep, {
-                          transition: { type: "fade", duration_seconds: Number(e.currentTarget.value) },
-                        })
-                      }
-                    />
-                  )}
-                </div>
-
-                <EffectPicker effects={effects} value={step.effect.effect} onChange={(effect) => setStepEffect(selectedStep, effect)} />
-                <ParamsForm
-                  effect={step.effect.effect}
-                  params={step.effect.params}
-                  onChange={(params) => setStepParams(selectedStep, params)}
-                />
+      <Panel id="shows.looks.effects" title="Effects" badge={`${effects.length}`} defaultOpen={false}>
+        <div className="category-groups">
+          {effectsByCategory(effects).map(({ category, effects: names }) => (
+            <div key={category} className="category-group">
+              <span className="category-label">{category}</span>
+              <div className="effect-tiles">
+                {names.map((name) =>
+                  lookTile({ name: effectLabel(name), effect: { effect: name, params: defaultParamsFor(name) } }, name),
+                )}
               </div>
-            )}
-
-            <div className="effect-picker">
-              {editingIndex >= 0 && (
-                <button className="btn-primary" onClick={saveChanges} disabled={!dirty}>
-                  Save changes
-                </button>
-              )}
-              <button className={editingIndex >= 0 ? "" : "btn-primary"} onClick={saveAsNew}>
-                {editingIndex >= 0 ? "Save as new sequence" : "Save sequence"}
-              </button>
-              <button onClick={closeEditor}>Close</button>
             </div>
-          </div>
-        </Panel>
-      )}
+          ))}
+        </div>
+      </Panel>
+
+      {dock && createPortal(column, dock)}
+
+      {drag &&
+        createPortal(
+          <div className="drag-ghost" style={{ left: drag.x, top: drag.y }}>
+            <EffectThumbnail effect={drag.look.effect.effect} params={drag.look.effect.params ?? {}} />
+            <span>{drag.look.name}</span>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
