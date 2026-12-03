@@ -38,16 +38,20 @@ pub struct Step {
     /// music when the tempo changes. Wins over `hold_seconds` when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold_beats: Option<f64>,
+    /// A fade in beats instead of the transition's seconds, so it keeps time
+    /// with the music. Only used when the transition is a fade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_beats: Option<f64>,
 }
 
 impl Step {
     pub fn new(cue: Cue, hold_seconds: Option<f64>) -> Self {
-        Self { cue, hold_seconds, hold_beats: None }
+        Self { cue, hold_seconds, hold_beats: None, fade_beats: None }
     }
 
     /// A step that lasts a number of beats rather than seconds.
     pub fn in_beats(cue: Cue, beats: f64) -> Self {
-        Self { cue, hold_seconds: None, hold_beats: Some(beats) }
+        Self { cue, hold_seconds: None, hold_beats: Some(beats), fade_beats: None }
     }
 
     /// How long the step lasts at this tempo, in seconds; `None` waits for GO.
@@ -76,11 +80,16 @@ pub struct Sequence {
     /// which the editor compiles from the graph on every change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph: Option<serde_json::Value>,
+    /// Every step runs on the show's clock rather than starting its own: a
+    /// timeline cut into segments where a look spans several of them, and
+    /// must not restart at each cut.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_clock: bool,
 }
 
 impl Sequence {
     pub fn new(name: impl Into<String>, steps: Vec<Step>, ending: Ending) -> Self {
-        Self { name: name.into(), steps, ending, graph: None }
+        Self { name: name.into(), steps, ending, graph: None, show_clock: false }
     }
 
     pub fn total_seconds(&self) -> Option<f64> {

@@ -240,7 +240,7 @@ fn build_layers(params: &Value, grid: &[GridCell], depth: usize) -> Vec<Layer> {
         .collect()
 }
 
-fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Effect + Send> {
+pub(crate) fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Effect + Send> {
     let p = &spec.params;
     match spec.effect.as_str() {
         "solid" => Box::new(Solid {
@@ -741,6 +741,18 @@ fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dy
                 decay: num(p, "decay", 0.5),
                 floor: num(p, "floor", 0.0),
             })
+        }
+        // A look whose parameters follow the beat: built by the node
+        // editor's modifiers, like `beat`, so not in the effect list.
+        "modulate" => {
+            let look = p.get("look").cloned().unwrap_or(Value::Null);
+            let name = look.get("effect").and_then(Value::as_str).unwrap_or("solid").to_string();
+            let child = EffectSpec::new(name, look.get("params").cloned().unwrap_or(Value::Null));
+            if depth >= MAX_LAYER_DEPTH {
+                build_effect_at(&EffectSpec::new("solid", serde_json::json!({ "intensity": 0.0 })), grid, depth + 1)
+            } else {
+                Box::new(crate::modulate::Modulated::new(child, crate::modulate::parse_bindings(p), grid, depth))
+            }
         }
         "layers" => Box::new(Layers {
             layers: build_layers(p, grid, depth),

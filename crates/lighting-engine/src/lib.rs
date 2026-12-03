@@ -1,6 +1,7 @@
 mod bundle;
 mod cue;
 mod effect_spec;
+mod modulate;
 mod preset;
 mod sequence;
 mod show;

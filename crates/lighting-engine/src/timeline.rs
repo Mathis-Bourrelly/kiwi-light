@@ -99,6 +99,8 @@ struct RunningSequence {
     /// When the current step came up — the only thing step timing is measured
     /// against, so a slow render delays a step boundary instead of drifting.
     entered: Instant,
+    /// When the sequence started, for a sequence on the show's clock.
+    started: Instant,
 }
 
 struct TransitionState {
@@ -234,7 +236,7 @@ impl Timeline {
         // changes land on the music's beats rather than wherever Play was hit.
         let now = Instant::now();
         let entered = if sequence.steps[0].hold_beats.is_some() { self.tempo.last_beat(now) } else { now };
-        self.running = Some(RunningSequence { sequence, step: 0, entered });
+        self.running = Some(RunningSequence { sequence, step: 0, entered, started: entered });
         self.enter_step(0, entered);
         true
     }
@@ -335,7 +337,17 @@ impl Timeline {
         let Some(step) = run.sequence.steps.get(index).cloned() else { return };
         run.step = index;
         run.entered = entered;
-        self.engage(&step.cue.effect, step.cue.transition);
+        let show_clock = run.sequence.show_clock.then_some(run.started);
+        let transition = match (step.cue.transition, step.fade_beats) {
+            (Transition::Fade { .. }, Some(beats)) if beats > 0.0 => {
+                Transition::Fade { duration_seconds: beats * 60.0 / self.tempo.bpm }
+            }
+            (transition, _) => transition,
+        };
+        self.engage(&step.cue.effect, transition);
+        if let Some(started) = show_clock {
+            self.active.started = started;
+        }
     }
 
     /// Swaps the active effect outright without touching the cue list or
@@ -694,6 +706,31 @@ mod tests {
             timeline.tick();
         }
         assert_eq!(timeline.running_step(), Some(1));
+    }
+
+    #[test]
+    fn on_the_show_clock_a_new_step_keeps_the_sequence_time() {
+        let mut timeline = timeline_with_two_cues();
+        let mut sequence = red_green(Ending::HoldLast, Some(0.05));
+        sequence.show_clock = true;
+        timeline.play_sequence(sequence);
+        let started = timeline.active.started;
+        std::thread::sleep(std::time::Duration::from_millis(70));
+        timeline.tick();
+        assert_eq!(timeline.running_step(), Some(1));
+        assert_eq!(timeline.active.started, started);
+    }
+
+    #[test]
+    fn a_fade_in_beats_lasts_its_beats_at_the_tempo() {
+        let mut timeline = timeline_with_two_cues();
+        timeline.set_bpm(120.0);
+        let mut sequence = red_green(Ending::HoldLast, Some(60.0));
+        sequence.steps[0].cue.transition = Transition::Fade { duration_seconds: 9.0 };
+        sequence.steps[0].fade_beats = Some(2.0);
+        timeline.play_sequence(sequence);
+        let fade = timeline.transition.as_ref().map(|t| t.duration_seconds);
+        assert_eq!(fade, Some(1.0));
     }
 
     #[test]
