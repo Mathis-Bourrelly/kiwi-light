@@ -412,6 +412,19 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
     );
   }
 
+  // A step keeps its own copy of the look, so for building a show it does not
+  // matter whether a preset is one of My presets or one the open show brought
+  // with it: one list, My presets first, each look once.
+  const allPresets = [
+    ...myPresets,
+    ...presets.filter(
+      (look) =>
+        !myPresets.some(
+          (mine) => mine.name === look.name && JSON.stringify(mine.effect) === JSON.stringify(look.effect),
+        ),
+    ),
+  ];
+
   // ------------------------------------------------------------- the column
 
   const running = status?.name ?? null;
@@ -643,13 +656,9 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
         click shows it on the rig.
       </p>
 
-      <Panel id="shows.looks.mine" title="My presets" badge={`${myPresets.length}`}>
-        <div className="effect-tiles">{myPresets.map((look, i) => lookTile(look, `mine-${i}`))}</div>
-        {myPresets.length === 0 && <p className="hint">Presets you save on the workbench show up here.</p>}
-      </Panel>
-
-      <Panel id="shows.looks.show" title="Presets in this show" badge={`${presets.length}`}>
-        <div className="effect-tiles">{presets.map((look, i) => lookTile(look, `show-${i}`))}</div>
+      <Panel id="shows.looks.presets" title="Presets" badge={`${allPresets.length}`}>
+        <div className="effect-tiles">{allPresets.map((look, i) => lookTile(look, `preset-${i}`))}</div>
+        {allPresets.length === 0 && <p className="hint">Presets you save on the workbench show up here.</p>}
       </Panel>
 
       <Panel id="shows.looks.effects" title="Effects" badge={`${effects.length}`} defaultOpen={false}>
