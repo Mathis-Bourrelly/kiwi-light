@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { defaultParamsFor, effectLabel, effectsByCategory, paramMetaFor } from "../effectDefaults";
+import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect, paramMetaFor } from "../effectDefaults";
 import EffectThumbnail from "../EffectThumbnail";
 import ParamsForm from "../ParamsForm";
 import TempoBar from "../TempoBar";
@@ -26,8 +26,10 @@ import {
   graphFromSequence,
   HEADER,
   isColor,
+  inputOf,
   isComposite,
   isLook,
+  isShape,
   isModifier,
   lookSpec,
   makeNode,
@@ -796,23 +798,30 @@ export default function NodeEditor() {
     return { combine, modifiers, presets };
   }, [looks]);
 
-  const effectGroups = useMemo(
-    () =>
-      effectsByCategory(effects.filter((n) => effectLabel(n).toLowerCase().includes(filter.toLowerCase()))).map(
-        ({ category, effects: names }) => ({
-          category,
-          items: names.map<LibItem>((n) => ({
-            key: `effect-${n}`,
-            kind: "effect",
-            label: effectLabel(n),
-            title: effectLabel(n),
-            thumb: { effect: n, params: defaultParamsFor(n) },
-            build: (x, y) => single({ kind: "effect", name: effectLabel(n), effect: n, params: defaultParamsFor(n) }, x, y),
-          })),
-        }),
-      ),
-    [effects, filter],
-  );
+  function effectItem(n: string): LibItem {
+    return {
+      key: `effect-${n}`,
+      kind: "effect",
+      label: effectLabel(n),
+      title: isColorEffect(n) ? `${effectLabel(n)} · a colour: plug it into a shape's Colour` : `${effectLabel(n)} · a shape: plug a colour into its Colour`,
+      thumb: { effect: n, params: defaultParamsFor(n) },
+      build: (x, y) => single({ kind: "effect", name: effectLabel(n), effect: n, params: defaultParamsFor(n) }, x, y),
+    };
+  }
+
+  /// Effects are colours, which fill the rig, or shapes, which a colour paints.
+  const effectLists = useMemo(() => {
+    const matches = (n: string) => effectLabel(n).toLowerCase().includes(filter.toLowerCase());
+    return {
+      colours: effects.filter((n) => isColorEffect(n) && matches(n)).map(effectItem),
+      shapes: effectsByCategory(effects.filter((n) => !isColorEffect(n) && matches(n))).map(({ category, effects: names }) => ({
+        category,
+        items: names.map(effectItem),
+      })),
+    };
+  }, [effects, filter]);
+  const allColours = useMemo(() => effects.filter(isColorEffect).map(effectItem), [effects]);
+  const allShapes = useMemo(() => effects.filter((n) => !isColorEffect(n)).map(effectItem), [effects]);
 
   /// Drops a library item where the pointer is: on the canvas it becomes a
   /// node; a look let go on the timeline also becomes a clip playing it.
@@ -999,6 +1008,12 @@ export default function NodeEditor() {
     return null;
   }
 
+  /// The colour painting a shape, on its Colour row.
+  function paintReadout(n: GNode) {
+    const painter = inputOf(graph!, n.id, "color");
+    return painter ? <span className="ne-port-value painted">{displayName(painter)}</span> : <span className="ne-port-value">own</span>;
+  }
+
   function renderNode(n: GNode) {
     const ports = portsOf(n, graph!, reveal);
     const height = nodeHeight(n, ports);
@@ -1012,6 +1027,7 @@ export default function NodeEditor() {
       selection?.kind === "node" && selection.id === n.id ? "selected" : "",
       attachedNode === n.id ? "attached" : "",
       problemNodes.has(n.id) ? "problem" : "",
+      n.data.kind === "effect" && isColorEffect(n.data.effect) ? "ne-role-color" : "",
     ].join(" ");
     const spec = look ? specOf(n.id) : null;
     const foldable = look && paramPorts(n).length > 0;
@@ -1068,8 +1084,12 @@ export default function NodeEditor() {
           const offset = portOffset(ports, "in", p.id);
           return (
             <div key={p.id} className="ne-port-row in" style={{ top: offset.y - PORT_ROW / 2, height: PORT_ROW }}>
-              <span className={`ne-port ${p.type} ${p.valueType ?? ""} in${connected("in", p.id) ? " plugged" : ""}`} {...portProps(p, "in")} />
-              <span className={`ne-port-label${p.type === "value" ? " param" : ""}`}>{p.label}</span>
+              <span
+                className={`ne-port ${p.type} ${p.valueType ?? ""} in${p.id === "color" && isShape(n) ? " paint" : ""}${connected("in", p.id) ? " plugged" : ""}`}
+                {...portProps(p, "in")}
+              />
+              <span className={`ne-port-label${p.type === "value" ? " param" : ""}${p.id === "color" && isShape(n) ? " paint" : ""}`}>{p.label}</span>
+              {p.id === "color" && isShape(n) && paintReadout(n)}
               {p.type === "value" && paramReadout(n, p)}
             </div>
           );
@@ -1146,6 +1166,12 @@ export default function NodeEditor() {
             }),
         );
       if (inputs.length) sections.push({ title: "Plug into", items: inputs });
+      if (from.data.kind === "effect" && isColorEffect(from.data.effect)) {
+        sections.unshift({
+          title: "Paint a new shape with it",
+          items: allShapes.map((item) => ({ key: item.key, label: item.label, thumb: item.thumb, run: () => create(item.build(spot.x, spot.y), "color") })),
+        });
+      }
     }
 
     if (m.type === "look" && m.side === "in") {
@@ -1159,15 +1185,19 @@ export default function NodeEditor() {
           thumb: specOf(n.id) ?? undefined,
           run: () => plug(g, n.id, "look", m.node, m.port),
         }));
-      if (looks.length) sections.push({ title: "A look already here", items: looks });
-      sections.push({
-        title: "New",
+      const asItems = (list: LibItem[]) =>
+        list.map<MenuItem>((item) => ({ key: item.key, label: item.label, thumb: item.thumb, run: () => create(item.build(spot.x, spot.y), "look") }));
+      const colours = { title: "Colours", items: asItems(allColours) };
+      const shapes = { title: "Shapes", items: asItems(allShapes) };
+      const already = { title: "Already in the show", items: looks };
+      const fresh = {
+        title: "Combine",
         items: [
-          { key: "mix", label: "Mix", detail: "two looks together", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "look") },
-          { key: "beat", label: "Beat", detail: "a look on the tempo", kind: "beat", run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
+          { key: "mix", label: "Mix", detail: "two looks together", kind: "mix" as NodeKind, run: () => create(single(defaultData("mix"), spot.x, spot.y), "look") },
+          { key: "beat", label: "Beat", detail: "a look on the tempo", kind: "beat" as NodeKind, run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
         ],
-      });
-      sections.push({
+      };
+      const presets = {
         title: "Presets",
         items: library.presets.map((item) => ({
           key: item.key,
@@ -1176,13 +1206,10 @@ export default function NodeEditor() {
           thumb: item.thumb,
           run: () => create(item.build(spot.x, spot.y), "look"),
         })),
-      });
-      sections.push({
-        title: "Effects",
-        items: effectGroups.flatMap(({ items }) =>
-          items.map((item) => ({ key: item.key, label: item.label, thumb: item.thumb, run: () => create(item.build(spot.x, spot.y), "look") })),
-        ),
-      });
+      };
+      // A shape's Colour wants a colour first; any look can still paint it.
+      if (m.port === "color") sections.push(colours, already, presets, shapes, fresh);
+      else sections.push(already, fresh, presets, shapes, colours);
     }
 
     if (m.type === "value" && m.side === "in") {
@@ -1552,6 +1579,7 @@ export default function NodeEditor() {
           <div className="ne-section-title">How it works</div>
           <ul className="ne-help">
             <li>Drop presets and effects on the timeline: each becomes a clip, and a node below.</li>
+            <li>Shapes draw where the light is; colours fill it. Plug a colour into a shape's Colour and the shape takes its colours.</li>
             <li>Clips on several tracks at the same time play stacked.</li>
             <li>Build looks below: Mix and Beat combine them. Drag a look's output onto a clip to make it play there.</li>
             <li>Modifiers change a parameter on the beat: drag from a modifier onto a look node and let go on the parameter.</li>
@@ -1593,6 +1621,18 @@ export default function NodeEditor() {
             ))}
           </div>
         )}
+
+        {d.kind === "effect" && isShape(n) && (() => {
+          const painter = inputOf(graph, n.id, "color");
+          return painter ? (
+            <button className="ne-driven-row ne-painted" onClick={() => setSelection({ kind: "node", id: painter.id })}>
+              <span className="ne-dot-paint" />
+              Coloured by {displayName(painter)} — its own colours are set aside, only its brightness counts
+            </button>
+          ) : (
+            <p className="ne-hint">A shape. Plug a colour — Gradient, Rainbow, Plasma… — into its Colour input and it takes those colours.</p>
+          );
+        })()}
 
         {d.kind === "effect" && isComposite(d.effect) && (
           <button className="ne-btn ne-open" onClick={() => openIntoNodes(n.id)}>
@@ -1707,9 +1747,16 @@ export default function NodeEditor() {
           <div className="ne-section-title">Presets</div>
           <div className="ne-tiles">{library.presets.map(libTile)}</div>
           {library.presets.length === 0 && <p className="ne-hint">Looks you save show up here.</p>}
-          <div className="ne-section-title">Effects</div>
-          <input className="ne-input" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} placeholder="Search effects…" />
-          {effectGroups.map(({ category, items }) => (
+          <input className="ne-input ne-search" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} placeholder="Search colours and shapes…" />
+          {effectLists.colours.length > 0 && (
+            <>
+              <div className="ne-section-title ne-title-colours">Colours</div>
+              <p className="ne-hint">Fill the rig with colour. Plug one into a shape's Colour to paint it.</p>
+              <div className="ne-tiles">{effectLists.colours.map(libTile)}</div>
+            </>
+          )}
+          {effectLists.shapes.length > 0 && <div className="ne-section-title">Shapes</div>}
+          {effectLists.shapes.map(({ category, items }) => (
             <div key={category}>
               <div className="ne-group">{category}</div>
               <div className="ne-tiles">{items.map(libTile)}</div>

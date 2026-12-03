@@ -1484,3 +1484,69 @@ body.ne-grabbing * {
   color: #7b818b;
   text-align: right;
 }
+
+/* ---------- shapes and colours ---------- */
+
+.ne-root {
+  --ne-rainbow: conic-gradient(#ff3b3b, #ffd23f, #46e07a, #4fd1ff, #a77bff, #ff7ad9, #ff3b3b);
+}
+
+.ne-node.ne-role-color .ne-node-accent {
+  background: var(--ne-rainbow);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+}
+
+.ne-node.ne-role-color .ne-node-head {
+  background: linear-gradient(90deg, rgba(255, 90, 160, 0.16), rgba(80, 200, 255, 0.1) 45%, transparent 75%);
+}
+
+.ne-port.look.paint {
+  border-color: #ff9ad5;
+}
+
+.ne-port.look.paint.plugged {
+  background: var(--ne-rainbow);
+  border-color: #fff;
+}
+
+.ne-port-label.paint {
+  color: #ffb3df;
+  font-weight: 600;
+}
+
+.ne-port-value.painted {
+  color: #ffb3df;
+  font-family: inherit;
+}
+
+.ne-port-value.painted::before {
+  content: "← ";
+}
+
+.ne-root .ne-driven-row.ne-painted {
+  border-color: rgba(255, 154, 213, 0.35);
+  color: #ffb3df;
+}
+
+.ne-dot-paint {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ne-rainbow);
+}
+
+.ne-title-colours::after {
+  content: "";
+  display: inline-block;
+  width: 26px;
+  height: 6px;
+  margin-left: 8px;
+  vertical-align: middle;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ff3b3b, #ffd23f, #46e07a, #4fd1ff, #a77bff);
+}
+
+.ne-root .ne-search {
+  margin-top: 14px;
+}

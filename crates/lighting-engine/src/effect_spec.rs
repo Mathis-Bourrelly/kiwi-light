@@ -764,6 +764,22 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
                 Box::new(crate::modulate::Modulated::new(child, crate::modulate::parse_bindings(p), grid, depth))
             }
         }
+        // A shape painted with a colour effect: built by the node editor.
+        "paint" => {
+            let child = |key: &str| {
+                let spec = p.get(key).cloned().unwrap_or(Value::Null);
+                let name = spec.get("effect").and_then(Value::as_str).unwrap_or("solid").to_string();
+                EffectSpec::new(name, spec.get("params").cloned().unwrap_or(Value::Null))
+            };
+            if depth >= MAX_LAYER_DEPTH {
+                build_effect_at(&EffectSpec::new("solid", serde_json::json!({ "intensity": 0.0 })), grid, depth + 1)
+            } else {
+                Box::new(crate::paint::Paint::new(
+                    build_effect_at(&child("shape"), grid, depth + 1),
+                    build_effect_at(&child("color"), grid, depth + 1),
+                ))
+            }
+        }
         "layers" => Box::new(Layers {
             layers: build_layers(p, grid, depth),
             background: color(p, "background", Pixel::BLACK),

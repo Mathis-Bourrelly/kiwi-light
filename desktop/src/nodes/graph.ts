@@ -13,7 +13,7 @@
 // The engine never sees the graph: the editor compiles it on every change
 // and stores it beside the compiled steps, to reopen it.
 
-import { defaultParamsFor, effectLabel, paramMetaFor, rangeFor, TEMPO_KEYS } from "../effectDefaults";
+import { defaultParamsFor, effectLabel, isColorEffect, paramMetaFor, rangeFor, TEMPO_KEYS } from "../effectDefaults";
 
 export type Blend = "add" | "lighten" | "over" | "multiply";
 export type PortType = "look" | "value";
@@ -143,6 +143,11 @@ export function isLook(kind: NodeKind) {
   return kind === "effect" || kind === "mix" || kind === "beat";
 }
 
+/// An effect that draws a shape, which a colour can paint.
+export function isShape(node: GNode) {
+  return node.data.kind === "effect" && !isColorEffect(node.data.effect) && !isComposite(node.data.effect);
+}
+
 export function modifierType(data: NodeData): ValueType {
   return data.kind === "alternate" || data.kind === "random" ? data.valueType : "number";
 }
@@ -196,10 +201,15 @@ export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | n
   const outputs: PortDef[] = [];
   if (d.kind === "mix") inputs.push({ id: "base", type: "look", label: "Under" }, { id: "top", type: "look", label: "Over" });
   if (d.kind === "beat") inputs.push({ id: "look", type: "look", label: "Look" });
+  // A shape takes its colour from whatever is plugged in here.
+  const painted = isShape(node) && graph.wires.some((w) => w.to === node.id && w.toPort === "color");
+  if (isShape(node)) inputs.push({ id: "color", type: "look", label: "Colour" });
   if (isLook(d.kind)) {
     outputs.push({ id: "look", type: "look", label: d.kind === "beat" ? "On beat" : "Look" });
     for (const port of paramPorts(node)) {
       const wired = graph.wires.some((w) => w.to === node.id && w.toPort === port.id);
+      // Painted, a shape's own colours no longer show: only its brightness does.
+      if (painted && port.valueType === "color" && !wired) continue;
       if (!node.folded || wired || reveal === "any" || reveal === port.valueType) inputs.push(port);
     }
   } else {
@@ -490,7 +500,11 @@ export function lookSpec(graph: Graph, nodeId: string, problems: Problem[] = [],
 
   switch (d.kind) {
     case "effect":
-      return wrap({ effect: d.effect, params: d.params }, bindingsOf(graph, nodeId, (key) => `/${key}`));
+    {
+      const shape = wrap({ effect: d.effect, params: d.params }, bindingsOf(graph, nodeId, (key) => `/${key}`));
+      const paint = inputOf(graph, nodeId, "color");
+      return paint ? { effect: "paint", params: { shape, color: lookSpec(graph, paint.id, problems, inner) } } : shape;
+    }
     case "beat": {
       const source = inputOf(graph, nodeId, "look");
       if (!source) problems.push({ node: nodeId, message: "Beat has nothing plugged into its Look input" });
@@ -606,7 +620,7 @@ export function compile(graph: Graph): Compiled {
 
 /// Effects that are made of other looks, and open into nodes.
 export function isComposite(effect: string) {
-  return effect === "layers" || effect === "beat" || effect === "modulate";
+  return effect === "layers" || effect === "beat" || effect === "modulate" || effect === "paint";
 }
 
 type Target = { node: string; port: string } | null;
@@ -717,6 +731,20 @@ export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: numb
           return path.startsWith("/look/params/") ? child.resolve(path.slice("/look/params".length)) : null;
         },
       };
+    }
+
+    if (spec.effect === "paint") {
+      const part = (key: string) => {
+        const look = (p[key] ?? {}) as Partial<EffectSpec>;
+        const effect = typeof look.effect === "string" ? look.effect : "solid";
+        return { effect, params: look.params ?? {} };
+      };
+      const shapeSpec = part("shape");
+      const shape = open(shapeSpec, label, depth + 1);
+      const color = open(part("color"), effectLabel(part("color").effect), depth + 1);
+      const root = nodes.find((n) => n.id === shape.root);
+      if (root?.data.kind === "effect") wire(color.root, "look", shape.root, "color");
+      return shape;
     }
 
     if (spec.effect === "modulate") {

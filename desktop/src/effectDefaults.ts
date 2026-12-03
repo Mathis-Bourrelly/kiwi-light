@@ -987,3 +987,11 @@ export function tempoMove(effect: string): string {
       return "One cycle";
   }
 }
+
+/// Colours fill the whole rig with colour and draw no shape of their own;
+/// every other effect is a shape, which a colour can paint.
+export const COLOR_EFFECTS = ["solid", "gradient", "rainbow", "random", "plasma", "aurora", "lava", "water", "noise", "fade"];
+
+export function isColorEffect(effect: string) {
+  return COLOR_EFFECTS.includes(effect);
+}
