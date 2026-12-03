@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Panel from "./Panel";
 
-type Calibration = { gamma: number; red: number; green: number; blue: number; white: number };
+type Calibration = { gamma: number; red: number; green: number; blue: number; white: number; white_mix: number };
 
-const NEUTRAL: Calibration = { gamma: 1, red: 1, green: 1, blue: 1, white: 1 };
+const NEUTRAL: Calibration = { gamma: 1, red: 1, green: 1, blue: 1, white: 1, white_mix: 0 };
 /// A usual starting point for LEDs: they then follow a screen's mid tones.
 const LED_GAMMA = 2.2;
 
-const CHANNELS: { key: keyof Omit<Calibration, "gamma">; label: string }[] = [
+const CHANNELS: { key: "red" | "green" | "blue" | "white"; label: string }[] = [
   { key: "red", label: "Red" },
   { key: "green", label: "Green" },
   { key: "blue", label: "Blue" },
@@ -62,6 +62,17 @@ export default function CalibrationPanel() {
             <span className="calibration-value">{Math.round(calibration[key] * 100)} %</span>
           </div>
         ))}
+
+        <label title="Pastels and whites use the white LED">White mix</label>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={Math.round(calibration.white_mix * 100)}
+          onChange={(e) => update({ white_mix: Number(e.currentTarget.value) / 100 })}
+        />
+        <span className="calibration-value">{Math.round(calibration.white_mix * 100)} %</span>
       </div>
 
       <div className="outliner-actions">
@@ -76,7 +87,8 @@ export default function CalibrationPanel() {
       <p className="hint">
         Only the real lights are corrected; the views show the show as designed. Without gamma, LEDs make mid tones far too
         bright: start at {LED_GAMMA}, raise it if the gradients still look washed out. Lower a channel to balance the
-        white, e.g. Blue or White if it looks too cold.
+        white, e.g. Blue or White if it looks too cold. White mix lights pastels and whites with the white LED instead
+        of mixing R, G and B: a pink becomes red plus white. At 100 % every grey goes to W.
       </p>
     </Panel>
   );

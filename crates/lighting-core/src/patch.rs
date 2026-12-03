@@ -72,6 +72,7 @@ pub struct Patch {
 /// out far too bright and gradients look washed out. The gains balance the
 /// channels, e.g. to warm up a cold white LED.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Calibration {
     /// 1.0 sends values unchanged; around 2.2 makes LEDs track a screen.
     pub gamma: f32,
@@ -80,11 +81,16 @@ pub struct Calibration {
     pub green: f32,
     pub blue: f32,
     pub white: f32,
+    /// How much of the grey every RGB colour contains (the lowest of its R, G
+    /// and B) moves onto the white LED, 0.0 to 1.0. A pink then comes out as
+    /// red plus white light rather than red with some green and blue, which
+    /// reads far truer on the bars; effects need no change.
+    pub white_mix: f32,
 }
 
 impl Default for Calibration {
     fn default() -> Self {
-        Self { gamma: 1.0, red: 1.0, green: 1.0, blue: 1.0, white: 1.0 }
+        Self { gamma: 1.0, red: 1.0, green: 1.0, blue: 1.0, white: 1.0, white_mix: 0.0 }
     }
 }
 
@@ -97,7 +103,24 @@ impl Calibration {
     pub fn sanitized(self) -> Self {
         let gain = |value: f32| if value.is_finite() { value.clamp(0.0, 1.0) } else { 1.0 };
         let gamma = if self.gamma.is_finite() { self.gamma.clamp(Self::MIN_GAMMA, Self::MAX_GAMMA) } else { 1.0 };
-        Self { gamma, red: gain(self.red), green: gain(self.green), blue: gain(self.blue), white: gain(self.white) }
+        Self {
+            gamma,
+            red: gain(self.red),
+            green: gain(self.green),
+            blue: gain(self.blue),
+            white: gain(self.white),
+            white_mix: if self.white_mix.is_finite() { self.white_mix.clamp(0.0, 1.0) } else { 0.0 },
+        }
+    }
+
+    /// Moves the shared grey of R, G and B onto W, before the gamma so both
+    /// work on the values the effect chose.
+    fn mix_white(&self, pixel: Pixel) -> Pixel {
+        if self.white_mix <= 0.0 {
+            return pixel;
+        }
+        let grey = (pixel.r.min(pixel.g).min(pixel.b) as f32 * self.white_mix).round() as u8;
+        Pixel::new(pixel.r - grey, pixel.g - grey, pixel.b - grey, pixel.w.saturating_add(grey))
     }
 
     /// One lookup table per channel, built once per frame rather than doing
@@ -120,6 +143,7 @@ impl Calibration {
             [calibration.red, calibration.green, calibration.blue, calibration.white].map(|gain| calibration.table(gain));
         let mut out = Frame::black(frame.len());
         for (index, pixel) in frame.iter().enumerate() {
+            let pixel = calibration.mix_white(*pixel);
             let corrected =
                 Pixel::new(red[pixel.r as usize], green[pixel.g as usize], blue[pixel.b as usize], white[pixel.w as usize]);
             let _ = out.set(index, corrected);
@@ -251,8 +275,35 @@ mod tests {
 
     #[test]
     fn out_of_range_settings_are_clamped() {
-        let wild = Calibration { gamma: 50.0, red: 4.0, green: -1.0, blue: f32::NAN, white: 1.0 }.sanitized();
-        assert_eq!(wild, Calibration { gamma: 3.0, red: 1.0, green: 0.0, blue: 1.0, white: 1.0 });
+        let wild =
+            Calibration { gamma: 50.0, red: 4.0, green: -1.0, blue: f32::NAN, white: 1.0, white_mix: 2.0 }.sanitized();
+        assert_eq!(wild, Calibration { gamma: 3.0, red: 1.0, green: 0.0, blue: 1.0, white: 1.0, white_mix: 1.0 });
+    }
+
+    #[test]
+    fn white_mix_moves_the_shared_grey_onto_the_white_led() {
+        let calibration = Calibration { white_mix: 1.0, ..Calibration::default() };
+        let pink = calibration.apply(&one_pixel(Pixel::new(255, 128, 192, 0)));
+        assert_eq!(pink.get(0), Some(&Pixel::new(127, 0, 64, 128)));
+
+        let half = Calibration { white_mix: 0.5, ..Calibration::default() };
+        let grey = half.apply(&one_pixel(Pixel::new(100, 100, 100, 250)));
+        assert_eq!(grey.get(0), Some(&Pixel::new(50, 50, 50, 255)), "W saturates instead of wrapping");
+    }
+
+    #[test]
+    fn white_mix_leaves_pure_colours_alone() {
+        let calibration = Calibration { white_mix: 1.0, ..Calibration::default() };
+        let red = one_pixel(Pixel::new(255, 0, 0, 0));
+        assert_eq!(calibration.apply(&red), red);
+    }
+
+    #[test]
+    fn a_calibration_saved_before_white_mix_still_loads() {
+        let json = r#"{"gamma":2.2,"red":1.0,"green":1.0,"blue":0.9,"white":0.8}"#;
+        let calibration: Calibration = serde_json::from_str(json).unwrap();
+        assert_eq!(calibration.white_mix, 0.0);
+        assert_eq!(calibration.blue, 0.9);
     }
 
     #[test]
