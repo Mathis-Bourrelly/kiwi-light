@@ -42,6 +42,8 @@ pub fn run() {
             commands::set_pixels_per_bar,
             commands::set_first_universe,
             commands::set_bar_reversed,
+            commands::get_calibration,
+            commands::set_calibration,
             commands::set_pixel_test,
             commands::clear_pixel_test,
             commands::get_cues_detailed,

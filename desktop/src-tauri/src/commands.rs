@@ -272,6 +272,20 @@ pub fn reset_bar_layout(state: State<SharedEngine>) -> Vec<BarLayout> {
 }
 
 #[tauri::command]
+pub fn get_calibration(state: State<SharedEngine>) -> lighting_core::Calibration {
+    state.lock().unwrap().patch.calibration
+}
+
+/// Returns what was stored, which may have been clamped into range.
+#[tauri::command]
+pub fn set_calibration(
+    state: State<SharedEngine>,
+    calibration: lighting_core::Calibration,
+) -> lighting_core::Calibration {
+    state.lock().unwrap().set_calibration(calibration)
+}
+
+#[tauri::command]
 pub fn set_bar_reversed(state: State<SharedEngine>, index: usize, reversed: bool) -> Vec<BarLayout> {
     let mut engine = state.lock().unwrap();
     engine.set_bar_reversed(index, reversed);

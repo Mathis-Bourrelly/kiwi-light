@@ -32,6 +32,7 @@ mod tests {
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
             first_universe: 1,
+            calibration: Default::default(),
         };
         assert!(preflight(&patch).is_empty());
     }
@@ -45,6 +46,7 @@ mod tests {
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
             first_universe: 1,
+            calibration: Default::default(),
         };
         assert!(!preflight(&patch).is_empty());
     }
@@ -58,6 +60,7 @@ mod tests {
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
             first_universe: 1,
+            calibration: Default::default(),
         };
         assert!(!preflight(&patch).is_empty());
     }

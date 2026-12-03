@@ -5,6 +5,7 @@ import CueEditor from "./CueEditor";
 import EffectLibrary from "./EffectLibrary";
 import Panel from "./Panel";
 import PixelTestPanel from "./PixelTestPanel";
+import CalibrationPanel from "./CalibrationPanel";
 import Workbench, { WorkbenchLoad } from "./Workbench";
 import SequenceEditor from "./SequenceEditor";
 import ShowFiles from "./ShowFiles";
@@ -854,6 +855,8 @@ function App() {
                     </ul>
                   )}
                 </Panel>
+
+                <CalibrationPanel />
 
                 <Panel id="network.osc" title="External control (OSC)">
                   <p className="hint">

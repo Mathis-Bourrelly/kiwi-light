@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use lighting_core::{ColorOrder, Frame, Patch, Pixel, PixelDirection, PixelFormat, Rig};
+use lighting_core::{Calibration, ColorOrder, Frame, Patch, Pixel, PixelDirection, PixelFormat, Rig};
 use lighting_engine::{
     default_presets, load_show, read_bundle, save_show, tournament_cues, unique_name, write_bundle, Bundle, Cue,
     Preset,
@@ -75,6 +75,7 @@ pub fn default_patch() -> Patch {
         color_order: ColorOrder::Rgbw,
         pixel_direction: PixelDirection::Forward,
         first_universe: 1,
+        calibration: Default::default(),
     }
 }
 
@@ -554,6 +555,14 @@ impl EngineState {
         Ok(())
     }
 
+    /// Allowed while LIVE on purpose: calibrating means watching the real
+    /// lights while turning the knobs.
+    pub fn set_calibration(&mut self, calibration: Calibration) -> Calibration {
+        self.patch.calibration = calibration.sanitized();
+        self.persist_show();
+        self.patch.calibration
+    }
+
     pub fn set_bar_reversed(&mut self, index: usize, reversed: bool) -> bool {
         let changed = self.rig.set_bar_reversed(index, reversed);
         if changed {
@@ -652,7 +661,7 @@ pub fn spawn_output_worker(state: SharedEngine) {
             last_tick = tick_start;
 
             let frame = engine.render_display_frame();
-            let wired = engine.rig.to_wire_order(&frame);
+            let wired = engine.patch.calibration.apply(&engine.rig.to_wire_order(&frame));
             let universes = frame_to_universes(&wired, &engine.patch);
             let send_result = match engine.output.as_mut() {
                 Some(output) => output.send_frame(&universes),
@@ -896,6 +905,16 @@ mod tests {
         let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
         assert!(reloaded.rig.bars[1].reversed);
         assert!(!reloaded.rig.bars[0].reversed);
+    }
+
+    #[test]
+    fn calibration_is_clamped_and_kept_in_the_saved_show() {
+        let (dir, mut state) = engine();
+        let stored = state.set_calibration(Calibration { gamma: 9.0, white: 0.6, ..Calibration::default() });
+        assert_eq!(stored.gamma, Calibration::MAX_GAMMA);
+
+        let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
+        assert_eq!(reloaded.patch.calibration, stored);
     }
 
     #[test]

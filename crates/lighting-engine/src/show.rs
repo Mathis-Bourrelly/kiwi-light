@@ -100,7 +100,7 @@ mod tests {
     use serde_json::json;
 
     fn sample_patch() -> Patch {
-        Patch { bars: 10, pixels_per_bar: 60, pixel_format: PixelFormat::Rgbw, color_order: ColorOrder::Rgbw, pixel_direction: PixelDirection::Forward, first_universe: 1 }
+        Patch { bars: 10, pixels_per_bar: 60, pixel_format: PixelFormat::Rgbw, color_order: ColorOrder::Rgbw, pixel_direction: PixelDirection::Forward, first_universe: 1, calibration: Default::default() }
     }
 
     fn empty_show() -> Show {

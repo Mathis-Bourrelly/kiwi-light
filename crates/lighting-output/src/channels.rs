@@ -33,7 +33,7 @@ mod tests {
     use lighting_core::{PixelDirection, PixelFormat};
 
     fn patch_with(color_order: ColorOrder) -> Patch {
-        Patch { bars: 1, pixels_per_bar: 2, pixel_format: PixelFormat::Rgbw, color_order, pixel_direction: PixelDirection::Forward, first_universe: 1 }
+        Patch { bars: 1, pixels_per_bar: 2, pixel_format: PixelFormat::Rgbw, color_order, pixel_direction: PixelDirection::Forward, first_universe: 1, calibration: Default::default() }
     }
 
     #[test]
@@ -54,6 +54,7 @@ mod tests {
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
             first_universe: 1,
+            calibration: Default::default(),
         };
         let universes = frame_to_universes(&frame, &patch);
         assert_eq!(universes.len(), 5);

@@ -1912,3 +1912,26 @@ details[open] summary {
   margin-top: 0.5rem;
   font-size: 12px;
 }
+
+.calibration-grid {
+  display: grid;
+  grid-template-columns: auto 1fr 3.5em;
+  gap: 0.4rem 0.6rem;
+  align-items: center;
+}
+
+.calibration-row {
+  display: contents;
+}
+
+.calibration-grid label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+}
+
+.calibration-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

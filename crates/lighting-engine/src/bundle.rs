@@ -154,6 +154,7 @@ mod tests {
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
             first_universe: 1,
+            calibration: Default::default(),
         };
         let show = Show {
             rig: Rig::uniform(patch.bars, patch.pixels_per_bar),

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{Frame, Pixel};
+
 /// DMX channels per universe (docs section 12).
 const CHANNELS_PER_UNIVERSE: usize = 512;
 
@@ -45,7 +47,7 @@ pub enum PixelDirection {
 }
 
 /// Describes the physical hardware, independent of any single controller (docs section 11, 101).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub bars: u32,
     pub pixels_per_bar: usize,
@@ -58,6 +60,72 @@ pub struct Patch {
     /// screen reads "ART 1-4"). Shows saved before this existed start at 1.
     #[serde(default = "default_first_universe")]
     pub first_universe: u32,
+    /// How these LEDs answer the values sent to them. Shows saved before this
+    /// existed get the neutral calibration, so they look exactly as before.
+    #[serde(default)]
+    pub calibration: Calibration,
+}
+
+/// Corrects the frame for the real LEDs, just before it goes out. Effects
+/// pick their colours on a screen, which is gamma-encoded, while an LED's
+/// light grows in proportion to the value it gets: sent as is, mid tones come
+/// out far too bright and gradients look washed out. The gains balance the
+/// channels, e.g. to warm up a cold white LED.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Calibration {
+    /// 1.0 sends values unchanged; around 2.2 makes LEDs track a screen.
+    pub gamma: f32,
+    /// Per-channel output level, 0.0 to 1.0, applied after the gamma.
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+    pub white: f32,
+}
+
+impl Default for Calibration {
+    fn default() -> Self {
+        Self { gamma: 1.0, red: 1.0, green: 1.0, blue: 1.0, white: 1.0 }
+    }
+}
+
+impl Calibration {
+    pub const MIN_GAMMA: f32 = 1.0;
+    pub const MAX_GAMMA: f32 = 3.0;
+
+    /// Clamped into range, so a bad value from a file or the UI cannot blank
+    /// or overflow the output.
+    pub fn sanitized(self) -> Self {
+        let gain = |value: f32| if value.is_finite() { value.clamp(0.0, 1.0) } else { 1.0 };
+        let gamma = if self.gamma.is_finite() { self.gamma.clamp(Self::MIN_GAMMA, Self::MAX_GAMMA) } else { 1.0 };
+        Self { gamma, red: gain(self.red), green: gain(self.green), blue: gain(self.blue), white: gain(self.white) }
+    }
+
+    /// One lookup table per channel, built once per frame rather than doing
+    /// four `powf` calls for every pixel.
+    fn table(&self, gain: f32) -> [u8; 256] {
+        let mut table = [0u8; 256];
+        for (value, out) in table.iter_mut().enumerate() {
+            let level = (value as f32 / 255.0).powf(self.gamma) * gain;
+            *out = (level * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+        table
+    }
+
+    pub fn apply(&self, frame: &Frame) -> Frame {
+        let calibration = self.sanitized();
+        if calibration == Self::default() {
+            return frame.clone();
+        }
+        let [red, green, blue, white] =
+            [calibration.red, calibration.green, calibration.blue, calibration.white].map(|gain| calibration.table(gain));
+        let mut out = Frame::black(frame.len());
+        for (index, pixel) in frame.iter().enumerate() {
+            let corrected =
+                Pixel::new(red[pixel.r as usize], green[pixel.g as usize], blue[pixel.b as usize], white[pixel.w as usize]);
+            let _ = out.set(index, corrected);
+        }
+        out
+    }
 }
 
 fn default_first_universe() -> u32 {
@@ -111,6 +179,7 @@ mod tests {
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
             first_universe: 1,
+            calibration: Default::default(),
         }
     }
 
@@ -150,10 +219,47 @@ mod tests {
         assert_eq!(universes, vec![0, 1, 2, 3, 4]);
     }
 
+    fn one_pixel(pixel: Pixel) -> Frame {
+        let mut frame = Frame::black(1);
+        frame.set(0, pixel).unwrap();
+        frame
+    }
+
+    #[test]
+    fn the_default_calibration_changes_nothing() {
+        let frame = one_pixel(Pixel::new(10, 128, 200, 255));
+        assert_eq!(Calibration::default().apply(&frame), frame);
+    }
+
+    #[test]
+    fn gamma_darkens_mid_tones_and_keeps_both_ends() {
+        let calibration = Calibration { gamma: 2.2, ..Calibration::default() };
+        let out = calibration.apply(&one_pixel(Pixel::new(0, 128, 255, 64)));
+        let pixel = out.get(0).unwrap();
+        assert_eq!(pixel.r, 0);
+        assert_eq!(pixel.g, 56, "half a screen value is about a fifth of the light");
+        assert_eq!(pixel.b, 255);
+        assert_eq!(pixel.w, 12);
+    }
+
+    #[test]
+    fn gains_scale_each_channel_on_its_own() {
+        let calibration = Calibration { white: 0.5, blue: 0.0, ..Calibration::default() };
+        let out = calibration.apply(&one_pixel(Pixel::new(200, 200, 200, 200)));
+        assert_eq!(out.get(0), Some(&Pixel::new(200, 200, 0, 100)));
+    }
+
+    #[test]
+    fn out_of_range_settings_are_clamped() {
+        let wild = Calibration { gamma: 50.0, red: 4.0, green: -1.0, blue: f32::NAN, white: 1.0 }.sanitized();
+        assert_eq!(wild, Calibration { gamma: 3.0, red: 1.0, green: 0.0, blue: 1.0, white: 1.0 });
+    }
+
     #[test]
     fn a_patch_saved_without_a_first_universe_starts_at_one() {
         let json = r#"{"bars":1,"pixels_per_bar":10,"pixel_format":"RGBW","color_order":"RGBW","pixel_direction":"forward"}"#;
         let patch: Patch = serde_json::from_str(json).unwrap();
         assert_eq!(patch.first_universe, 1);
+        assert_eq!(patch.calibration, Calibration::default());
     }
 }
