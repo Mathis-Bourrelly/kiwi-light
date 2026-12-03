@@ -20,11 +20,13 @@ import {
   EffectSpec,
   emptyGraph,
   everyLabel,
+  adapt,
   GNode,
   Graph,
   graphFromSequence,
   HEADER,
   isColor,
+  isComposite,
   isLook,
   isModifier,
   lookSpec,
@@ -36,6 +38,12 @@ import {
   nodeHeight,
   NodeData,
   NodeKind,
+  nodesFromSpec,
+  paramPorts,
+  placeBlock,
+  separate,
+  paramValue,
+  PortDef,
   portOffset,
   portsOf,
   PortType,
@@ -48,6 +56,7 @@ import {
   ValueType,
   View,
   WaveShape,
+  Wire,
 } from "./graph";
 import Timeline, { PlayheadClock } from "./Timeline";
 import "./nodes.css";
@@ -64,8 +73,17 @@ type Status = {
 
 type Selection = { kind: "node" | "wire" | "clip"; id: string } | null;
 
-/// Something in the library that becomes a node when dropped.
-type LibItem = { key: string; label: string; title: string; make: () => NodeData; thumb?: EffectSpec; kind: NodeKind };
+/// Nodes made in one go, and the one whose output stands for them all.
+type Built = { nodes: GNode[]; wires: Wire[]; root: string };
+
+/// Something in the library that becomes nodes when dropped: a preset opens
+/// into the nodes it is made of.
+type LibItem = { key: string; label: string; title: string; build: (x: number, y: number) => Built; thumb?: EffectSpec; kind: NodeKind };
+
+/// A wire let go on nothing: the menu of what fits on its free end.
+type MenuItem = { key: string; label: string; detail?: string; kind?: NodeKind; thumb?: EffectSpec; swatch?: string; run: () => void };
+type MenuSection = { title: string; items: MenuItem[] };
+type Menu = { x: number; y: number; world: { x: number; y: number }; node: string; port: string; side: "in" | "out"; type: PortType };
 
 /// A wire being drawn: one end is fixed on a port, the other follows the
 /// pointer until it is let go over a port of the right kind, or a clip.
@@ -121,6 +139,11 @@ function toHex({ r, g, b }: Color) {
 function fromHex(hex: string, w = 0): Color {
   const n = parseInt(hex.slice(1), 16);
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, w };
+}
+
+function single(data: NodeData, x: number, y: number): Built {
+  const node = makeNode(data, x, y);
+  return { nodes: [node], wires: [], root: node.id };
 }
 
 function formatValue(value: ModValue) {
@@ -206,6 +229,9 @@ export default function NodeEditor() {
   const [status, setStatus] = useState<Status | null>(null);
   const [bpm, setBpm] = useState(120);
   const [presetName, setPresetName] = useState("");
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [menuFilter, setMenuFilter] = useState("");
+  const [dragHint, setDragHint] = useState<{ x: number; y: number; text: string; ok: boolean } | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const state = useRef({ graph, view, name, openIndex });
@@ -241,7 +267,7 @@ export default function NodeEditor() {
       return;
     }
     const sequence = list[index];
-    const next = sequence.graph ? migrate(structuredClone(sequence.graph)) : graphFromSequence(sequence);
+    const next = separate(sequence.graph ? migrate(structuredClone(sequence.graph)) : graphFromSequence(sequence));
     setOpenIndex(index);
     setName(sequence.name);
     setGraph(next);
@@ -398,6 +424,45 @@ export default function NodeEditor() {
     commit({ ...current, nodes: [...current.nodes, created] });
     setSelection({ kind: "node", id: created.id });
     return created;
+  }
+
+  function withBuilt(g: Graph, built: Built): Graph {
+    return { ...g, nodes: [...g.nodes, ...placeBlock(g, built.nodes)], wires: [...g.wires, ...built.wires] };
+  }
+
+  /// Replaces a stacked, beating or modulated effect node by the nodes it is
+  /// made of, its output standing where it stood.
+  function openIntoNodes(id: string) {
+    const current = state.current.graph;
+    const target = node(id);
+    if (!current || !target || target.data.kind !== "effect") return;
+    const built = nodesFromSpec({ effect: target.data.effect, params: target.data.params }, target.data.name, 0, 0);
+    const root = built.nodes.find((n) => n.id === built.root)!;
+    const dx = target.x - root.x;
+    const dy = target.y - root.y;
+    built.nodes.forEach((n) => {
+      n.x += dx;
+      n.y += dy;
+    });
+    const wires = current.wires
+      .filter((w) => w.to !== id)
+      .map((w) => (w.from === id ? { ...w, from: built.root } : w));
+    commit(
+      separate({
+        ...current,
+        nodes: [...current.nodes.filter((n) => n.id !== id), ...built.nodes],
+        wires: [...wires, ...built.wires],
+        timeline: { ...current.timeline, clips: current.timeline.clips.map((c) => (c.node === id ? { ...c, node: built.root } : c)) },
+      }),
+    );
+    setSelection({ kind: "node", id: built.root });
+    flash(`Opened into ${built.nodes.length} nodes`);
+  }
+
+  function toggleFold(id: string) {
+    const current = state.current.graph;
+    if (!current) return;
+    commit(separate({ ...current, nodes: current.nodes.map((n) => (n.id === id ? { ...n, folded: !n.folded } : n)) }));
   }
 
   function deleteSelection() {
@@ -580,14 +645,32 @@ export default function NodeEditor() {
     setPending({ ...fixed, type, ...toWorld(event.clientX, event.clientY) });
     document.body.classList.add("ne-grabbing");
 
+    const onTimeline = (x: number, y: number) => type === "look" && fixed.side === "out" && !!(clipAt(x, y) || laneAt(x, y));
+
     track(
       (e) => {
         setPending((p) => (p ? { ...p, ...toWorld(e.clientX, e.clientY) } : p));
         if (type === "look" && fixed.side === "out") updateDropHint(e.clientX, e.clientY);
+        const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-port]");
+        let hint: { text: string; ok: boolean };
+        if (hit && hit.dataset.node !== fixed.node) {
+          const ok = hit.dataset.side !== fixed.side && hit.dataset.type === type;
+          hint = { text: ok ? `→ ${hit.dataset.title}` : `✕ ${hit.dataset.title} takes ${hit.dataset.type === "look" ? "a look" : "a modifier"}`, ok };
+        } else if (onTimeline(e.clientX, e.clientY)) {
+          hint = { text: clipAt(e.clientX, e.clientY) ? "Play it in this clip" : "Play it here", ok: true };
+        } else {
+          hint = { text: "Let go to see what fits here", ok: true };
+        }
+        setDragHint({ x: e.clientX, y: e.clientY, ...hint });
       },
       (e) => {
         setPending(null);
         setDropHint(null);
+        setDragHint(null);
+        if (e.type !== "pointerup") {
+          if (working !== graph) commit(working);
+          return;
+        }
         const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-port]");
         let next = working;
         if (hit) {
@@ -598,8 +681,12 @@ export default function NodeEditor() {
             if ("graph" in result) next = result.graph;
             else if (result.error) flash(result.error);
           }
-        } else if (type === "look" && fixed.side === "out") {
+        } else if (onTimeline(e.clientX, e.clientY)) {
           next = placeOnTimeline(working, fixed.node, e.clientX, e.clientY) ?? working;
+        } else if (overCanvas(e.clientX, e.clientY)) {
+          // Let go on nothing: offer what fits on this end.
+          setMenuFilter("");
+          setMenu({ x: e.clientX, y: e.clientY, world: toWorld(e.clientX, e.clientY), ...fixed, type });
         }
         if (next !== graph) commit(next);
       },
@@ -657,7 +744,8 @@ export default function NodeEditor() {
       } else if (event.key === "f" && !event.ctrlKey) {
         fit();
       } else if (event.key === "Escape") {
-        setSelection(null);
+        if (menu) setMenu(null);
+        else setSelection(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -681,7 +769,13 @@ export default function NodeEditor() {
   // --------------------------------------------------------------- library
 
   const library = useMemo(() => {
-    const item = (kind: NodeKind, label: string, title: string): LibItem => ({ key: kind, kind, label, title, make: () => defaultData(kind) });
+    const item = (kind: NodeKind, label: string, title: string): LibItem => ({
+      key: kind,
+      kind,
+      label,
+      title,
+      build: (x, y) => single(defaultData(kind), x, y),
+    });
     const combine = [
       item("mix", "Mix", "Puts one look over another: Add, Lighten, Over or Mask"),
       item("beat", "Beat", "Makes a look hit on the tempo: flashes, pumps or breathes"),
@@ -695,9 +789,9 @@ export default function NodeEditor() {
       key: `preset-${i}`,
       kind: "effect",
       label: look.name,
-      title: `Preset · ${effectLabel(look.effect.effect)}`,
+      title: isComposite(look.effect.effect) ? "Preset · opens into the looks it is made of" : `Preset · ${effectLabel(look.effect.effect)}`,
       thumb: look.effect,
-      make: () => ({ kind: "effect", name: look.name, effect: look.effect.effect, params: structuredClone(look.effect.params ?? {}) }),
+      build: (x, y) => nodesFromSpec(look.effect, look.name, x, y),
     }));
     return { combine, modifiers, presets };
   }, [looks]);
@@ -713,7 +807,7 @@ export default function NodeEditor() {
             label: effectLabel(n),
             title: effectLabel(n),
             thumb: { effect: n, params: defaultParamsFor(n) },
-            make: () => ({ kind: "effect", name: effectLabel(n), effect: n, params: defaultParamsFor(n) }),
+            build: (x, y) => single({ kind: "effect", name: effectLabel(n), effect: n, params: defaultParamsFor(n) }, x, y),
           })),
         }),
       ),
@@ -725,17 +819,18 @@ export default function NodeEditor() {
   function dropItem(item: LibItem, clientX: number, clientY: number) {
     const current = state.current.graph;
     if (!current) return;
-    const data = item.make();
-    if (isLook(data.kind) && (clipAt(clientX, clientY) || laneAt(clientX, clientY))) {
+    if (isLook(item.kind) && (clipAt(clientX, clientY) || laneAt(clientX, clientY))) {
       const spot = freeSpot();
-      const created = makeNode(data, spot.x, spot.y);
-      const placed = placeOnTimeline({ ...current, nodes: [...current.nodes, created] }, created.id, clientX, clientY);
+      const built = item.build(spot.x, spot.y);
+      const placed = placeOnTimeline(withBuilt(current, built), built.root, clientX, clientY);
       if (placed) commit(placed);
       return;
     }
     if (!overCanvas(clientX, clientY)) return;
     const at = toWorld(clientX, clientY);
-    addNode(data, at.x - NODE_WIDTH / 2, at.y - HEADER / 2);
+    const built = item.build(at.x - NODE_WIDTH / 2, at.y - HEADER / 2);
+    commit(withBuilt(current, built));
+    setSelection({ kind: "node", id: built.root });
   }
 
   /// Double-click: a look goes at the end of the first track, anything else
@@ -744,20 +839,21 @@ export default function NodeEditor() {
     const current = state.current.graph;
     if (!current) return;
     const spot = freeSpot();
-    const created = makeNode(item.make(), spot.x, spot.y);
-    if (!isLook(created.data.kind)) {
-      commit({ ...current, nodes: [...current.nodes, created] });
-      setSelection({ kind: "node", id: created.id });
+    const built = item.build(spot.x, spot.y);
+    if (!isLook(item.kind)) {
+      commit(withBuilt(current, built));
+      setSelection({ kind: "node", id: built.root });
       return;
     }
-    const start = Math.max(0, ...current.timeline.clips.filter((c) => c.track === 0).map(clipEnd));
-    const clip: Clip = { id: newId(), track: 0, start, length: DEFAULT_CLIP_BEATS, node: created.id, fade: 0 };
-    commit({
-      ...current,
-      nodes: [...current.nodes, created],
-      timeline: { ...current.timeline, clips: [...current.timeline.clips, clip] },
-    });
+    commit(appendClip(withBuilt(current, built), built.root));
+  }
+
+  /// Plays a look at the end of the first track.
+  function appendClip(g: Graph, nodeId: string): Graph {
+    const start = Math.max(0, ...g.timeline.clips.filter((c) => c.track === 0).map(clipEnd));
+    const clip: Clip = { id: newId(), track: 0, start, length: DEFAULT_CLIP_BEATS, node: nodeId, fade: 0 };
     setSelection({ kind: "clip", id: clip.id });
+    return { ...g, timeline: { ...g.timeline, clips: [...g.timeline.clips, clip] } };
   }
 
   function onItemDown(event: React.PointerEvent, item: LibItem) {
@@ -837,7 +933,7 @@ export default function NodeEditor() {
     const d = n.data;
     switch (d.kind) {
       case "effect":
-        return effectLabel(d.effect);
+        return effectLabel(d.effect) === d.name ? "" : effectLabel(d.effect);
       case "mix":
         return `${BLENDS.find((b) => b.value === d.blend)?.label} · ${Math.round(d.opacity * 100)}%`;
       case "beat":
@@ -886,12 +982,25 @@ export default function NodeEditor() {
     return null;
   }
 
+  /// What a parameter row shows on its right: the modifier driving it, or
+  /// its value.
+  function paramReadout(n: GNode, port: PortDef) {
+    const driver = graph!.wires.find((w) => w.to === n.id && w.toPort === port.id);
+    if (driver) {
+      const modifier = node(driver.from);
+      return <span className="ne-port-value driven">{modifier ? displayName(modifier) : ""}</span>;
+    }
+    const value = paramValue(n, port.id.slice(2));
+    if (isColor(value)) return <span className="ne-swatch small" style={{ background: toHex(value) }} />;
+    if (typeof value === "number") return <span className="ne-port-value">{formatValue(value)}</span>;
+    return null;
+  }
+
   function renderNode(n: GNode) {
     const ports = portsOf(n, graph!, reveal);
     const height = nodeHeight(n, ports);
     const look = isLook(n.data.kind);
-    const rows = Math.max(ports.inputs.length, ports.outputs.length, 1);
-    const bodyTop = HEADER + 6 + rows * PORT_ROW + 2;
+    const bodyTop = HEADER + 4 + ports.inputs.length * PORT_ROW + 2;
     const connected = (side: "in" | "out", port: string) =>
       graph!.wires.some((w) => (side === "in" ? w.to === n.id && w.toPort === port : w.from === n.id && w.fromPort === port));
     const classes = [
@@ -902,6 +1011,17 @@ export default function NodeEditor() {
       problemNodes.has(n.id) ? "problem" : "",
     ].join(" ");
     const spec = look ? specOf(n.id) : null;
+    const foldable = look && paramPorts(n).length > 0;
+    const composite = n.data.kind === "effect" && isComposite(n.data.effect);
+    const out = ports.outputs[0];
+    const portProps = (p: PortDef, side: "in" | "out") => ({
+      "data-port": p.id,
+      "data-node": n.id,
+      "data-side": side,
+      "data-type": p.type,
+      "data-title": `${displayName(n)} › ${p.label}`,
+      onPointerDown: (e: React.PointerEvent) => onPortDown(e, n.id, p.id, side, p.type),
+    });
 
     return (
       <div
@@ -915,25 +1035,42 @@ export default function NodeEditor() {
           <span className="ne-node-accent" />
           <span className="ne-node-title">{displayName(n)}</span>
           <span className="ne-node-sub">{subtitle(n)}</span>
+          {composite && (
+            <button
+              className="ne-node-tool"
+              title="Open into the looks it is made of"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => openIntoNodes(n.id)}
+            >
+              ⊞
+            </button>
+          )}
+          {foldable && (
+            <button
+              className="ne-node-tool"
+              title={n.folded ? "Show every parameter" : "Show only the driven parameters"}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => toggleFold(n.id)}
+            >
+              {n.folded ? "▸" : "▾"}
+            </button>
+          )}
         </div>
-        {[...ports.inputs.map((p) => ({ p, side: "in" as const })), ...ports.outputs.map((p) => ({ p, side: "out" as const }))].map(
-          ({ p, side }) => {
-            const offset = portOffset(ports, side, p.id);
-            const wired = connected(side, p.id);
-            return (
-              <div key={`${side}-${p.id}`} className={`ne-port-row ${side}`} style={{ top: offset.y - PORT_ROW / 2, height: PORT_ROW }}>
-                <span
-                  className={`ne-port ${p.type} ${p.valueType ?? ""} ${side}${wired ? " plugged" : ""}`}
-                  data-port={p.id}
-                  data-node={n.id}
-                  data-side={side}
-                  onPointerDown={(e) => onPortDown(e, n.id, p.id, side, p.type)}
-                />
-                <span className={`ne-port-label${p.type === "value" && side === "in" ? " param" : ""}`}>{p.label}</span>
-              </div>
-            );
-          },
+        {out && (
+          <div className="ne-port-row out" style={{ top: 0, height: HEADER }}>
+            <span className={`ne-port ${out.type} ${out.valueType ?? ""} out${connected("out", out.id) ? " plugged" : ""}`} {...portProps(out, "out")} />
+          </div>
         )}
+        {ports.inputs.map((p) => {
+          const offset = portOffset(ports, "in", p.id);
+          return (
+            <div key={p.id} className="ne-port-row in" style={{ top: offset.y - PORT_ROW / 2, height: PORT_ROW }}>
+              <span className={`ne-port ${p.type} ${p.valueType ?? ""} in${connected("in", p.id) ? " plugged" : ""}`} {...portProps(p, "in")} />
+              <span className={`ne-port-label${p.type === "value" ? " param" : ""}`}>{p.label}</span>
+              {p.type === "value" && paramReadout(n, p)}
+            </div>
+          );
+        })}
         {look ? (
           <div className="ne-node-thumb" style={{ top: bodyTop, height: THUMB }}>
             {spec && <EffectThumbnail effect={spec.effect} params={spec.params} />}
@@ -944,6 +1081,211 @@ export default function NodeEditor() {
           </div>
         )}
       </div>
+    );
+  }
+
+  // ------------------------------------------------------------------ menu
+
+  /// What can go on the free end of a wire let go on nothing.
+  function menuSections(m: Menu): MenuSection[] {
+    const g = graph!;
+    const from = node(m.node);
+    if (!from) return [];
+    const sections: MenuSection[] = [];
+    // A new node goes right of a wire's source, left of where it plugs in.
+    const spot = m.side === "out" ? { x: m.world.x + 20, y: m.world.y - HEADER / 2 } : { x: m.world.x - NODE_WIDTH - 20, y: m.world.y - HEADER / 2 };
+
+    const finish = (next: Graph, select?: string) => {
+      commit(next);
+      if (select) setSelection({ kind: "node", id: select });
+      setMenu(null);
+    };
+    const plug = (base: Graph, a: string, ap: string, b: string, bp: string, select?: string) => {
+      const result = connect(base, a, ap, b, bp);
+      if ("graph" in result) finish(result.graph, select);
+      else {
+        if (result.error) flash(result.error);
+        setMenu(null);
+      }
+    };
+    /// New nodes, then the wire between them and this end.
+    const create = (built: Built, port: string) => {
+      const base = withBuilt(g, built);
+      if (m.side === "out") plug(base, m.node, m.port, built.root, port, built.root);
+      else plug(base, built.root, port, m.node, m.port, built.root);
+    };
+
+    if (m.type === "look" && m.side === "out") {
+      sections.push({
+        title: "Send it into",
+        items: [
+          { key: "beat", label: "Beat", detail: "hits on the tempo", kind: "beat", run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
+          { key: "mix-base", label: "Mix · under", detail: "another look goes over it", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "base") },
+          { key: "mix-top", label: "Mix · over", detail: "goes over another look", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "top") },
+          { key: "timeline", label: "The timeline", detail: "a clip at the end of track 1", run: () => finish(appendClip(g, m.node)) },
+        ],
+      });
+      const inputs = g.nodes
+        .filter((n) => n.id !== m.node)
+        .flatMap((n) =>
+          portsOf(n, g, null)
+            .inputs.filter((p) => p.type === "look")
+            .map<MenuItem>((p) => {
+              const plugged = g.wires.find((w) => w.to === n.id && w.toPort === p.id);
+              const was = plugged ? node(plugged.from) : undefined;
+              return {
+                key: `${n.id}-${p.id}`,
+                label: `${displayName(n)} › ${p.label}`,
+                detail: was ? `instead of ${displayName(was)}` : "free",
+                kind: n.data.kind,
+                run: () => plug(g, m.node, m.port, n.id, p.id),
+              };
+            }),
+        );
+      if (inputs.length) sections.push({ title: "Plug into", items: inputs });
+    }
+
+    if (m.type === "look" && m.side === "in") {
+      const looks = g.nodes
+        .filter((n) => n.id !== m.node && isLook(n.data.kind))
+        .map<MenuItem>((n) => ({
+          key: n.id,
+          label: displayName(n),
+          detail: subtitle(n),
+          kind: n.data.kind,
+          thumb: specOf(n.id) ?? undefined,
+          run: () => plug(g, n.id, "look", m.node, m.port),
+        }));
+      if (looks.length) sections.push({ title: "A look already here", items: looks });
+      sections.push({
+        title: "New",
+        items: [
+          { key: "mix", label: "Mix", detail: "two looks together", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "look") },
+          { key: "beat", label: "Beat", detail: "a look on the tempo", kind: "beat", run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
+        ],
+      });
+      sections.push({
+        title: "Presets",
+        items: library.presets.map((item) => ({
+          key: item.key,
+          label: item.label,
+          detail: item.title.replace("Preset · ", ""),
+          thumb: item.thumb,
+          run: () => create(item.build(spot.x, spot.y), "look"),
+        })),
+      });
+      sections.push({
+        title: "Effects",
+        items: effectGroups.flatMap(({ items }) =>
+          items.map((item) => ({ key: item.key, label: item.label, thumb: item.thumb, run: () => create(item.build(spot.x, spot.y), "look") })),
+        ),
+      });
+    }
+
+    if (m.type === "value" && m.side === "in") {
+      const key = m.port.slice(2);
+      const param = portsOf(from, g, "any").inputs.find((p) => p.id === m.port);
+      const valueType: ValueType = param?.valueType ?? "number";
+      const kinds: { kind: NodeKind; label: string; detail: string }[] = [
+        { kind: "alternate", label: "Alternate", detail: "values in turn, every few beats" },
+        { kind: "random", label: "Random", detail: valueType === "color" ? "a new colour every few beats" : "a new value every few beats" },
+        ...(valueType === "number" ? [{ kind: "wave" as NodeKind, label: "Wave", detail: "swings smoothly between two values" }] : []),
+      ];
+      sections.push({
+        title: `Drive ${param?.label ?? key} with`,
+        items: kinds.map(({ kind, label, detail }) => ({
+          key: kind,
+          label,
+          detail,
+          kind,
+          run: () => {
+            const data = adapt(defaultData(kind), from, key, valueType);
+            if (typeof data !== "string") create(single(data, spot.x, spot.y), "value");
+          },
+        })),
+      });
+      const existing = g.nodes
+        .filter((n) => isModifier(n.data.kind))
+        .filter((n) => {
+          const drives = g.wires.some((w) => w.from === n.id);
+          const type = n.data.kind === "alternate" || n.data.kind === "random" ? n.data.valueType : "number";
+          return type === valueType || (!drives && !(n.data.kind === "wave" && valueType === "color"));
+        })
+        .map<MenuItem>((n) => ({ key: n.id, label: displayName(n), detail: subtitle(n), kind: n.data.kind, run: () => plug(g, n.id, "value", m.node, m.port) }));
+      if (existing.length) sections.push({ title: "A modifier already here", items: existing });
+    }
+
+    if (m.type === "value" && m.side === "out") {
+      const drives = g.wires.some((w) => w.from === m.node);
+      const type = from.data.kind === "alternate" || from.data.kind === "random" ? from.data.valueType : "number";
+      for (const n of g.nodes.filter((x) => isLook(x.data.kind))) {
+        const items = paramPorts(n)
+          .filter((p) => (drives || from.data.kind === "wave" ? p.valueType === type : true))
+          .map<MenuItem>((p) => {
+            const value = paramValue(n, p.id.slice(2));
+            return {
+              key: `${n.id}-${p.id}`,
+              label: p.label,
+              detail: typeof value === "number" ? formatValue(value) : undefined,
+              swatch: isColor(value) ? toHex(value) : undefined,
+              kind: n.data.kind,
+              run: () => plug(g, m.node, m.port, n.id, p.id),
+            };
+          });
+        if (items.length) sections.push({ title: displayName(n), items });
+      }
+    }
+    return sections;
+  }
+
+  function renderMenu() {
+    if (!menu || !graph) return null;
+    const filter = menuFilter.trim().toLowerCase();
+    const sections = menuSections(menu)
+      .map((s) => ({ ...s, items: filter ? s.items.filter((i) => `${s.title} ${i.label}`.toLowerCase().includes(filter)) : s.items }))
+      .filter((s) => s.items.length > 0);
+    const first = sections[0]?.items[0];
+    const width = 280;
+    const left = Math.min(menu.x + 8, window.innerWidth - width - 8);
+    const top = Math.min(menu.y - 12, window.innerHeight - 420);
+    return createPortal(
+      <div className="ne-menu-backdrop" onPointerDown={() => setMenu(null)}>
+        <div className="ne-menu" style={{ left, top: Math.max(8, top), width }} onPointerDown={(e) => e.stopPropagation()}>
+          <input
+            className="ne-input"
+            autoFocus
+            value={menuFilter}
+            placeholder="What goes here? Type to search…"
+            onChange={(e) => setMenuFilter(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && first) first.run();
+              if (e.key === "Escape") setMenu(null);
+            }}
+          />
+          <div className="ne-menu-list">
+            {sections.length === 0 && <p className="ne-hint">Nothing fits here.</p>}
+            {sections.map((section) => (
+              <div key={section.title}>
+                <div className="ne-menu-title">{section.title}</div>
+                {section.items.map((item) => (
+                  <button key={item.key} className={`ne-menu-item${item.kind ? ` ne-kind-${item.kind}` : ""}`} onClick={item.run}>
+                    {item.thumb ? (
+                      <EffectThumbnail effect={item.thumb.effect} params={item.thumb.params ?? {}} />
+                    ) : item.swatch ? (
+                      <span className="ne-swatch" style={{ background: item.swatch }} />
+                    ) : (
+                      <span className="ne-tile-dot" />
+                    )}
+                    <span className="ne-menu-label">{item.label}</span>
+                    {item.detail && <span className="ne-menu-detail">{item.detail}</span>}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>,
+      document.body,
     );
   }
 
@@ -1249,6 +1591,12 @@ export default function NodeEditor() {
           </div>
         )}
 
+        {d.kind === "effect" && isComposite(d.effect) && (
+          <button className="ne-btn ne-open" onClick={() => openIntoNodes(n.id)}>
+            ⊞ Open into its looks — one node each, every setting showing
+          </button>
+        )}
+
         {d.kind === "effect" && (
           <>
             <input className="ne-input" value={d.name} onChange={(e) => patchData(n.id, { name: e.currentTarget.value })} placeholder="Name" />
@@ -1430,6 +1778,14 @@ export default function NodeEditor() {
         <aside className="ne-inspector">{renderInspector()}</aside>
       </div>
 
+      {renderMenu()}
+      {dragHint &&
+        createPortal(
+          <div className={`ne-drag-hint${dragHint.ok ? "" : " bad"}`} style={{ left: dragHint.x + 16, top: dragHint.y + 14 }}>
+            {dragHint.text}
+          </div>,
+          document.body,
+        )}
       {ghost &&
         createPortal(
           <div className="ne-ghost" style={{ left: ghost.x, top: ghost.y }}>

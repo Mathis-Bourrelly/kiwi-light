@@ -13,7 +13,7 @@
 // The engine never sees the graph: the editor compiles it on every change
 // and stores it beside the compiled steps, to reopen it.
 
-import { defaultParamsFor, paramMetaFor, rangeFor } from "../effectDefaults";
+import { defaultParamsFor, effectLabel, paramMetaFor, rangeFor } from "../effectDefaults";
 
 export type Blend = "add" | "lighten" | "over" | "multiply";
 export type PortType = "look" | "value";
@@ -53,6 +53,8 @@ export interface GNode {
   x: number;
   y: number;
   data: NodeData;
+  /// Hides the parameters nothing drives, to keep a big node small.
+  folded?: boolean;
 }
 
 export interface Wire {
@@ -161,6 +163,7 @@ export function paramPorts(node: GNode): PortDef[] {
     );
   }
   if (d.kind === "mix") return [{ id: "p:opacity", type: "value", label: "Amount", valueType: "number" }];
+  // Beat's own settings come after its Look input.
   if (d.kind === "beat") {
     return [
       { id: "p:every", type: "value", label: "Every", valueType: "number" },
@@ -180,8 +183,9 @@ export function paramValue(node: GNode, key: string): unknown {
   return undefined;
 }
 
-/// The ports a node shows. A look node shows only its driven parameters,
-/// unless `reveal` asks for all of them — while a value wire is being drawn.
+/// The ports a node shows: every parameter of a look node, or, when it is
+/// folded, only the driven ones — unless `reveal` asks for the others while
+/// a value wire is drawn.
 export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | null) {
   const d = node.data;
   const inputs: PortDef[] = [];
@@ -192,7 +196,7 @@ export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | n
     outputs.push({ id: "look", type: "look", label: d.kind === "beat" ? "On beat" : "Look" });
     for (const port of paramPorts(node)) {
       const wired = graph.wires.some((w) => w.to === node.id && w.toPort === port.id);
-      if (wired || reveal === "any" || reveal === port.valueType) inputs.push(port);
+      if (!node.folded || wired || reveal === "any" || reveal === port.valueType) inputs.push(port);
     }
   } else {
     outputs.push({ id: "value", type: "value", label: modifierType(d) === "color" ? "Colour" : "Value", valueType: modifierType(d) });
@@ -208,16 +212,17 @@ export const PORT_ROW = 20;
 export const THUMB = 40;
 export const SUMMARY = 22;
 
+/// A node is its header — with its one output on the right edge — then a
+/// row per input, then its picture or its summary.
 export function nodeHeight(node: GNode, ports: { inputs: PortDef[]; outputs: PortDef[] }) {
-  const rows = Math.max(ports.inputs.length, ports.outputs.length, 1);
   const extra = isLook(node.data.kind) ? THUMB + 10 : SUMMARY + 8;
-  return HEADER + 6 + rows * PORT_ROW + extra;
+  return HEADER + 4 + ports.inputs.length * PORT_ROW + extra;
 }
 
 export function portOffset(ports: { inputs: PortDef[]; outputs: PortDef[] }, side: "in" | "out", portId: string) {
-  const list = side === "in" ? ports.inputs : ports.outputs;
-  const row = Math.max(0, list.findIndex((p) => p.id === portId));
-  return { x: side === "in" ? 0 : NODE_WIDTH, y: HEADER + 6 + row * PORT_ROW + PORT_ROW / 2 };
+  if (side === "out") return { x: NODE_WIDTH, y: HEADER / 2 };
+  const row = Math.max(0, ports.inputs.findIndex((p) => p.id === portId));
+  return { x: 0, y: HEADER + 4 + row * PORT_ROW + PORT_ROW / 2 };
 }
 
 // --------------------------------------------------------------- building
@@ -345,7 +350,7 @@ function upstream(graph: Graph, nodeId: string, seen = new Set<string>()): Set<s
 
 /// A modifier made to drive a parameter of another kind takes that kind,
 /// starting from the parameter's own value. Only while it drives nothing.
-function adapt(data: NodeData, target: GNode, key: string, type: ValueType): NodeData | string {
+export function adapt(data: NodeData, target: GNode, key: string, type: ValueType): NodeData | string {
   const current = paramValue(target, key);
   const range = rangeFor(key);
   if (type === "color") {
@@ -591,4 +596,226 @@ export function compile(graph: Graph): Compiled {
   }
 
   return { steps, ending: graph.timeline.loop ? { type: "loop" } : { type: "hold_last" }, segments, problems };
+}
+
+// ------------------------------------------------------------ decomposing
+
+/// Effects that are made of other looks, and open into nodes.
+export function isComposite(effect: string) {
+  return effect === "layers" || effect === "beat" || effect === "modulate";
+}
+
+type Target = { node: string; port: string } | null;
+type Opened = { root: string; resolve: (path: string) => Target };
+
+const BLENDS: Blend[] = ["add", "lighten", "over", "multiply"];
+const COLUMN = NODE_WIDTH + 70;
+const GAP = 22;
+
+function num(value: unknown, fallback: number) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function modifierFrom(source: Record<string, unknown>): NodeData | null {
+  const every = num(source.every, 1) > 0 ? num(source.every, 1) : 1;
+  switch (source.type) {
+    case "alternate": {
+      const values = (Array.isArray(source.values) ? source.values : []).filter(
+        (v): v is ModValue => typeof v === "number" || isColor(v),
+      );
+      if (values.length === 0) return null;
+      return { kind: "alternate", valueType: isColor(values[0]) ? "color" : "number", values, every };
+    }
+    case "random":
+      return { kind: "random", valueType: "number", min: num(source.min, 0), max: num(source.max, 1), every };
+    case "random_color":
+      return { kind: "random", valueType: "color", min: 0, max: 1, every };
+    case "wave": {
+      const shape = (["sine", "triangle", "ramp", "square"] as WaveShape[]).find((s) => s === source.shape) ?? "sine";
+      return { kind: "wave", min: num(source.min, 0), max: num(source.max, 1), every, shape };
+    }
+    default:
+      return null;
+  }
+}
+
+/// Opens a look into the nodes that make it: a stack becomes its looks
+/// joined by Mix nodes, a beat a Beat node, and each value a modifier drove
+/// a modifier node wired to that parameter. A plain effect is one node,
+/// called `name`. The nodes come laid out from (x, y), sources on the left.
+export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: number): { nodes: GNode[]; wires: Wire[]; root: string } {
+  const nodes: GNode[] = [];
+  const wires: Wire[] = [];
+  const add = (data: NodeData) => {
+    const node = makeNode(data, 0, 0);
+    nodes.push(node);
+    return node.id;
+  };
+  const wire = (from: string, fromPort: string, to: string, toPort: string) => wires.push({ id: newId(), from, fromPort, to, toPort });
+
+  function plain(spec: EffectSpec, label: string): Opened {
+    const id = add({ kind: "effect", name: label, effect: spec.effect, params: structuredClone(spec.params ?? {}) });
+    return { root: id, resolve: (path) => (/^\/[^/]+$/.test(path) ? { node: id, port: `p:${path.slice(1)}` } : null) };
+  }
+
+  function open(spec: EffectSpec, label: string, depth: number): Opened {
+    const p = (spec.params ?? {}) as Record<string, unknown>;
+    if (depth > 6) return plain(spec, label);
+
+    if (spec.effect === "layers" && Array.isArray(p.layers) && p.layers.length > 0) {
+      let current: string | null = null;
+      const background = p.background;
+      if (isColor(background) && (background.r || background.g || background.b || background.w)) {
+        current = add({ kind: "effect", name: "Background", effect: "solid", params: { color: background } });
+      }
+      const children: Opened[] = [];
+      const mixes: (string | null)[] = [];
+      (p.layers as Record<string, unknown>[]).forEach((layer) => {
+        const effect = typeof layer.effect === "string" ? layer.effect : "solid";
+        const child = open({ effect, params: (layer.params as Record<string, unknown>) ?? {} }, effectLabel(effect), depth + 1);
+        const blend = BLENDS.find((b) => b === layer.blend) ?? "add";
+        const opacity = num(layer.opacity, 1);
+        children.push(child);
+        // Over black, a full layer that adds, lightens or covers is just itself.
+        if (current === null && opacity === 1 && blend !== "multiply") {
+          current = child.root;
+          mixes.push(null);
+          return;
+        }
+        const mix = add({ kind: "mix", blend, opacity });
+        if (current) wire(current, "look", mix, "base");
+        wire(child.root, "look", mix, "top");
+        current = mix;
+        mixes.push(mix);
+      });
+      return {
+        root: current!,
+        resolve: (path) => {
+          const match = /^\/layers\/(\d+)\/(opacity|params(\/.+))$/.exec(path);
+          if (!match) return null;
+          const i = Number(match[1]);
+          if (match[2] === "opacity") return mixes[i] ? { node: mixes[i]!, port: "p:opacity" } : null;
+          return children[i]?.resolve(match[3]) ?? null;
+        },
+      };
+    }
+
+    if (spec.effect === "beat") {
+      const look = (p.look ?? {}) as Partial<EffectSpec>;
+      const effect = typeof look.effect === "string" ? look.effect : "solid";
+      const child = open({ effect, params: look.params ?? {} }, effectLabel(effect), depth + 1);
+      const beat = add({ kind: "beat", every: num(p.every, 1), decay: num(p.decay, 0.5), floor: num(p.floor, 0) });
+      wire(child.root, "look", beat, "look");
+      return {
+        root: beat,
+        resolve: (path) => {
+          if (["/every", "/decay", "/floor"].includes(path)) return { node: beat, port: `p:${path.slice(1)}` };
+          return path.startsWith("/look/params/") ? child.resolve(path.slice("/look/params".length)) : null;
+        },
+      };
+    }
+
+    if (spec.effect === "modulate") {
+      const look = (p.look ?? {}) as Partial<EffectSpec>;
+      const effect = typeof look.effect === "string" ? look.effect : "solid";
+      const child = open({ effect, params: look.params ?? {} }, label, depth + 1);
+      for (const binding of Array.isArray(p.bindings) ? (p.bindings as Record<string, unknown>[]) : []) {
+        const target = typeof binding.path === "string" ? child.resolve(binding.path) : null;
+        const data = binding.source ? modifierFrom(binding.source as Record<string, unknown>) : null;
+        if (target && data) wire(add(data), "value", target.node, target.port);
+      }
+      return child;
+    }
+
+    return plain(spec, label);
+  }
+
+  const { root } = open(spec, name, 0);
+  layout(nodes, wires, x, y);
+  return { nodes, wires, root };
+}
+
+/// Columns from left to right: modifiers, then each look one column right of
+/// what feeds it. In a column, nodes stack, each level with what feeds it.
+function layout(nodes: GNode[], wires: Wire[], x: number, y: number) {
+  const graph: Graph = { version: 2, nodes, wires, view: { x: 0, y: 0, zoom: 1 }, timeline: emptyTimeline() };
+  const column = new Map<string, number>();
+  const columnOf = (id: string, seen = new Set<string>()): number => {
+    if (column.has(id)) return column.get(id)!;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const sources = wires.filter((w) => w.to === id && w.fromPort === "look").map((w) => w.from);
+    const value = sources.length === 0 ? 1 : 1 + Math.max(...sources.map((s) => columnOf(s, seen)));
+    column.set(id, value);
+    return value;
+  };
+  for (const node of nodes) column.set(node.id, isModifier(node.data.kind) ? 0 : columnOf(node.id));
+  const hasModifiers = nodes.some((n) => isModifier(n.data.kind));
+  const cursor = new Map<number, number>();
+  const ordered = [...nodes].sort((a, b) => column.get(a.id)! - column.get(b.id)!);
+  for (const node of ordered) {
+    const col = column.get(node.id)!;
+    const fedBy = wires.filter((w) => w.to === node.id && w.fromPort === "look").map((w) => nodes.find((n) => n.id === w.from)!);
+    const level = fedBy.length > 0 ? Math.max(...fedBy.map((n) => n.y)) : y;
+    node.x = Math.round(x + (col - (hasModifiers ? 0 : 1)) * COLUMN);
+    node.y = Math.round(Math.max(cursor.get(col) ?? y, level));
+    cursor.set(col, node.y + nodeHeight(node, portsOf(node, graph, null)) + GAP);
+  }
+}
+
+// ---------------------------------------------------------------- spacing
+
+type Box = { x: number; y: number; h: number };
+const MARGIN = 16;
+
+function boxOf(node: GNode, graph: Graph): Box {
+  return { x: node.x, y: node.y, h: nodeHeight(node, portsOf(node, graph, null)) };
+}
+
+function overlap(a: Box, b: Box) {
+  return a.x < b.x + NODE_WIDTH + MARGIN && b.x < a.x + NODE_WIDTH + MARGIN && a.y < b.y + b.h + MARGIN && b.y < a.y + a.h + MARGIN;
+}
+
+/// Pushes nodes down until none covers another: nodes grow as they show
+/// their parameters, and a show laid out before may now overlap.
+export function separate(graph: Graph): Graph {
+  const order = [...graph.nodes].sort((a, b) => a.y - b.y || a.x - b.x);
+  const placed: Box[] = [];
+  const moved = new Map<string, number>();
+  for (const node of order) {
+    const box = boxOf(node, graph);
+    for (let again = true; again; ) {
+      again = false;
+      for (const other of placed) {
+        if (overlap(box, other)) {
+          box.y = other.y + other.h + MARGIN;
+          again = true;
+        }
+      }
+    }
+    placed.push(box);
+    if (box.y !== node.y) moved.set(node.id, box.y);
+  }
+  if (moved.size === 0) return graph;
+  return { ...graph, nodes: graph.nodes.map((n) => (moved.has(n.id) ? { ...n, y: moved.get(n.id)! } : n)) };
+}
+
+/// Moves new nodes down together, as one block, until they cover none of
+/// the nodes already there.
+export function placeBlock(graph: Graph, block: GNode[]): GNode[] {
+  const all: Graph = { ...graph, nodes: [...graph.nodes, ...block] };
+  const existing = graph.nodes.map((n) => boxOf(n, all));
+  let dy = 0;
+  for (let again = true; again; ) {
+    again = false;
+    for (const node of block) {
+      const box = { ...boxOf(node, all), y: node.y + dy };
+      const hit = existing.find((other) => overlap(box, other));
+      if (hit) {
+        dy += hit.y + hit.h + MARGIN - box.y;
+        again = true;
+      }
+    }
+  }
+  return dy === 0 ? block : block.map((n) => ({ ...n, y: n.y + dy }));
 }
