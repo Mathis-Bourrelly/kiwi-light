@@ -10,10 +10,12 @@ use serde_json::Value;
 /// tilt across each bar. Held straight, each pixel instead reads the line at
 /// its own place on the rig — its bar, and its height at an angle — so at 0°
 /// bands stand straight up every bar.
-pub const LINE_EFFECTS: &[&str] = &[
-    "bounce", "rainbow", "center_out", "outside_in", "mirror", "lava", "plasma", "water", "wind", "leaves", "ripple",
-    "shockwave", "glitch",
-];
+///
+/// These are the ones with a head or bands, read at their brightest across a
+/// bar so a thin head still lights it. Textures — water, lava, plasma, wind,
+/// glitch — measure each pixel's place themselves instead (`Projection`), to
+/// keep their glints and sparks on single pixels.
+pub const LINE_EFFECTS: &[&str] = &["bounce", "rainbow", "center_out", "outside_in", "mirror", "ripple", "shockwave"];
 
 /// Effects that run along a line only when their axis is the rig.
 pub const RIG_AXIS_EFFECTS: &[&str] = &["wave", "chase", "comet"];
@@ -189,6 +191,29 @@ mod tests {
         }
         let first = bar(&frame, 0);
         assert_ne!(first[0], first[PIXELS - 1]);
+    }
+
+    #[test]
+    fn glassy_water_stands_straight() {
+        let frame = render(&EffectSpec::new("water", json!({ "foam": 0.0 })), 0.4);
+        for column in 0..BARS {
+            let pixels = bar(&frame, column);
+            assert!(pixels.iter().all(|p| *p == pixels[0]), "bar {column} leans: {pixels:?}");
+        }
+    }
+
+    #[test]
+    fn water_foam_glints_on_single_pixels_not_whole_bars() {
+        let spray = Pixel::new(255, 255, 255, 255);
+        let spec = EffectSpec::new("water", json!({ "choppiness": 0.0, "spray": spray }));
+        for step in 0..20 {
+            let frame = render(&spec, step as f64 * 0.37);
+            for column in 0..BARS {
+                let pixels = bar(&frame, column);
+                let glints = pixels.iter().filter(|p| **p == spray).count();
+                assert!(glints < PIXELS, "bar {column} went all foam at step {step}");
+            }
+        }
     }
 
     #[test]

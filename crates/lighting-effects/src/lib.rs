@@ -6,11 +6,13 @@ mod effect;
 mod effects;
 mod field;
 mod noise;
+mod projection;
 mod random;
 mod shape;
 
 pub use color::{hsv_to_pixel, lerp_pixel, shift_hue};
 pub use axis::{Axis, Track};
+pub use projection::Projection;
 pub use context::RenderContext;
 pub use direction::Direction;
 pub use effect::Effect;

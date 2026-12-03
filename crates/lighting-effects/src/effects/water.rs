@@ -31,6 +31,8 @@ pub struct Water {
     /// swell, which was impossible before: the foam rate was hardcoded.
     pub foam: f32,
     pub intensity: f32,
+    /// Where each pixel sits on the rig, so the pattern stands straight.
+    pub projection: crate::projection::Projection,
 }
 
 impl Effect for Water {
@@ -42,7 +44,7 @@ impl Effect for Water {
         let ramp = [(STOPS[0], self.deep), (STOPS[1], self.surface), (STOPS[2], self.crest)];
 
         for i in 0..frame.len() {
-            let pos = ctx.position(i) * self.scale;
+            let pos = self.projection.position(ctx, i) * self.scale;
             let carrier = (pos * std::f32::consts::TAU + t).sin() * 0.5 + 0.5;
             let chop = value_noise_1d(ctx.seed, 0, pos * 3.0 + t * 1.4);
             let swell = ((carrier + chop * choppiness) / (1.0 + choppiness)).clamp(0.0, 1.0);
@@ -82,6 +84,7 @@ mod tests {
 
     fn water() -> Water {
         Water {
+            projection: crate::projection::Projection::line(),
             deep: Pixel::new(0, 5, 20, 0),
             surface: Pixel::new(0, 90, 130, 0),
             crest: Pixel::new(210, 250, 255, 80),

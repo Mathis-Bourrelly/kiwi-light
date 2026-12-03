@@ -29,6 +29,8 @@ pub struct Lava {
     /// values let the glow bleed into the surrounding rock.
     pub softness: f32,
     pub intensity: f32,
+    /// Where each pixel sits on the rig, so the pattern stands straight.
+    pub projection: crate::projection::Projection,
 }
 
 impl Effect for Lava {
@@ -41,7 +43,7 @@ impl Effect for Lava {
         let ramp = [(0.0, crack_base), (0.45, self.glow), (1.0, self.hot)];
 
         for i in 0..frame.len() {
-            let pos = ctx.position(i) * self.scale;
+            let pos = self.projection.position(ctx, i) * self.scale;
             let n = value_noise_1d(ctx.seed, 0, pos + t);
 
             let color = if n < crust_level {
@@ -84,6 +86,7 @@ mod tests {
 
     fn lava() -> Lava {
         Lava {
+            projection: crate::projection::Projection::line(),
             rock: Pixel::new(25, 8, 5, 0),
             glow: Pixel::new(200, 40, 0, 0),
             hot: Pixel::new(255, 220, 90, 20),

@@ -31,6 +31,8 @@ pub struct Wind {
     /// wander and swell independently and cross over one another.
     pub count: usize,
     pub intensity: f32,
+    /// Where each pixel sits on the rig, so the pattern stands straight.
+    pub projection: crate::projection::Projection,
 }
 
 impl Effect for Wind {
@@ -55,7 +57,7 @@ impl Effect for Wind {
             .collect();
 
         for i in 0..frame.len() {
-            let position = ctx.position(i);
+            let position = self.projection.position(ctx, i);
             // Gusts add where they cross, the way two real beams of light do,
             // so an overlap flares instead of one simply hiding the other.
             let mut brightness = 0.0f32;
@@ -95,6 +97,7 @@ mod tests {
 
     fn wind() -> Wind {
         Wind {
+            projection: crate::projection::Projection::line(),
             color: Pixel::new(220, 230, 210, 0),
             background: Pixel::BLACK,
             speed: 0.4,

@@ -4,7 +4,7 @@ use lighting_effects::{
     Alternate, Aurora, BarChase, Beam, Beat, Bounce, CenterOut, Charge, Chase, Checker, Circle, Comet, Direction, Easing,
     Effect, Equalizer,
     Fade, Fire, Fireworks, Flash, Glitch, Gradient, Lava, Leaves, Lightning, Matrix, Meter, Mirror, NoiseField, Orbit,
-    Particles, Plasma,
+    Particles, Plasma, Projection,
     Pulse, Rainbow, Ramp, Randomize, Ripple, Shockwave, Solid, Sparkle, Spiral, Strobe, Tesla, Water, Wave, Waveform,
     Wind, Wipe,
 };
@@ -532,6 +532,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "water" => Box::new(Water {
+            projection: Projection::new(grid, num(p, "angle", 0.0)),
             deep: color(p, "deep", Pixel::new(0, 5, 20, 0)),
             surface: color(p, "surface", Pixel::new(0, 90, 130, 0)),
             crest: color(p, "crest", Pixel::new(210, 250, 255, 80)),
@@ -543,6 +544,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "lava" => Box::new(Lava {
+            projection: Projection::new(grid, num(p, "angle", 0.0)),
             rock: color(p, "rock", Pixel::new(25, 8, 5, 0)),
             glow: color(p, "glow", Pixel::new(200, 40, 0, 0)),
             hot: color(p, "hot", Pixel::new(255, 220, 90, 20)),
@@ -562,6 +564,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "plasma" => Box::new(Plasma {
+            projection: Projection::new(grid, num(p, "angle", 0.0)),
             speed: num(p, "speed", 0.5),
             scale: num(p, "scale", 3.0),
             color_a: color(p, "color_a", Pixel::new(255, 0, 120, 0)),
@@ -613,6 +616,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "wind" => Box::new(Wind {
+            projection: Projection::new(grid, num(p, "angle", 0.0)),
             color: color(p, "color", Pixel::new(220, 230, 210, 0)),
             background: color(p, "background", Pixel::BLACK),
             speed: num(p, "speed", 0.4),
@@ -688,6 +692,7 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             intensity: num(p, "intensity", 1.0),
         }),
         "glitch" => Box::new(Glitch {
+            projection: Projection::new(grid, num(p, "angle", 0.0)),
             color_a: color(p, "color_a", Pixel::new(255, 0, 90, 0)),
             color_b: color(p, "color_b", Pixel::new(0, 220, 255, 0)),
             background: color(p, "background", Pixel::BLACK),

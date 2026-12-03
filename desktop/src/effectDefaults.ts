@@ -455,7 +455,6 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   leaves: {
-    angle: 0,
     color_a: { r: 120, g: 60, b: 10, w: 0 },
     color_b: { r: 250, g: 210, b: 90, w: 0 },
     density: 0.12,

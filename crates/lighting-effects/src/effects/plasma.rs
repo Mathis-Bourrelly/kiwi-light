@@ -20,6 +20,8 @@ pub struct Plasma {
     /// into finer, more turbulent cells.
     pub complexity: f32,
     pub intensity: f32,
+    /// Where each pixel sits on the rig, so the pattern stands straight.
+    pub projection: crate::projection::Projection,
 }
 
 impl Effect for Plasma {
@@ -28,7 +30,7 @@ impl Effect for Plasma {
         let complexity = self.complexity.max(0.0);
 
         for i in 0..frame.len() {
-            let pos = ctx.position(i) * self.scale;
+            let pos = self.projection.position(ctx, i) * self.scale;
             let a = value_noise_1d(ctx.seed, 0, pos * 3.0 + t);
             let b = value_noise_1d(ctx.seed, 1, pos * (3.0 + complexity * 2.0) - t * 1.3);
             let blend = (a + b) / 2.0;
@@ -60,6 +62,7 @@ mod tests {
 
     fn plasma() -> Plasma {
         Plasma {
+            projection: crate::projection::Projection::line(),
             speed: 0.5,
             scale: 3.0,
             color_a: Pixel::new(255, 0, 120, 0),

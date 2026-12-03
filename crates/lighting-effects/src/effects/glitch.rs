@@ -31,6 +31,8 @@ pub struct Glitch {
     /// How many bands the pattern is cut into.
     pub bands: usize,
     pub intensity: f32,
+    /// Where each pixel sits on the rig, so the pattern stands straight.
+    pub projection: crate::projection::Projection,
 }
 
 impl Glitch {
@@ -58,7 +60,7 @@ impl Effect for Glitch {
         let amount = self.amount.clamp(0.0, 1.0);
 
         for i in 0..frame.len() {
-            let position = ctx.position(i);
+            let position = self.projection.position(ctx, i);
 
             // Bands tear as a block: the whole band shares one offset, which
             // is what makes it read as a torn strip rather than as noise.
@@ -114,6 +116,7 @@ mod tests {
 
     fn glitch() -> Glitch {
         Glitch {
+            projection: crate::projection::Projection::line(),
             color_a: Pixel::new(255, 0, 90, 0),
             color_b: Pixel::new(0, 220, 255, 0),
             background: Pixel::BLACK,
