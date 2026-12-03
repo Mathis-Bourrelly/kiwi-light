@@ -3,6 +3,7 @@ mod cue;
 mod effect_spec;
 mod modulate;
 mod paint;
+mod straight;
 mod tempo_sync;
 mod preset;
 mod sequence;

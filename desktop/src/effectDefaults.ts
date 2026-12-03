@@ -122,6 +122,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
   fade: { from: BLACK, to: { r: 255, g: 0, b: 80, w: 0 }, duration: 3.0, easing: "smooth", delay: 0.0, intensity: 1.0 },
   pulse: { color: { r: 200, g: 0, b: 0, w: 0 }, background: BLACK, speed: 0.9, waveform: "sine", floor: 0.0, intensity: 1.0 },
   wave: {
+    angle: 0,
     color: { r: 0, g: 80, b: 255, w: 20 },
     background: BLACK,
     speed: 0.3,
@@ -133,8 +134,9 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     stagger: 0.0,
     intensity: 1.0,
   },
-  bounce: { color: { r: 255, g: 40, b: 0, w: 0 }, background: BLACK, speed: 0.5, width: 0.08, tail: 0.2, ease: 0.6, intensity: 1.0 },
+  bounce: { angle: 0, color: { r: 255, g: 40, b: 0, w: 0 }, background: BLACK, speed: 0.5, width: 0.08, tail: 0.2, ease: 0.6, intensity: 1.0 },
   chase: {
+    angle: 0,
     axis: "rig",
     stagger: 0.0,
     color: { r: 255, g: 120, b: 0, w: 0 },
@@ -165,8 +167,8 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     axis: "rig",
     intensity: 1.0,
   },
-  mirror: { color: { r: 0, g: 200, b: 255, w: 0 }, background: BLACK, speed: 0.3, width: 0.1, additive: false, intensity: 1.0 },
-  center_out: { color: { r: 255, g: 255, b: 255, w: 0 }, background: BLACK, speed: 0.5, width: 0.1, softness: 1.0, intensity: 1.0 },
+  mirror: { angle: 0, color: { r: 0, g: 200, b: 255, w: 0 }, background: BLACK, speed: 0.3, width: 0.1, additive: false, intensity: 1.0 },
+  center_out: { angle: 0, color: { r: 255, g: 255, b: 255, w: 0 }, background: BLACK, speed: 0.5, width: 0.1, softness: 1.0, intensity: 1.0 },
   alternate: {
     color_a: { r: 255, g: 0, b: 0, w: 0 },
     color_b: { r: 0, g: 0, b: 255, w: 0 },
@@ -176,6 +178,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   comet: {
+    angle: 0,
     color: { r: 255, g: 200, b: 0, w: 0 },
     background: BLACK,
     speed: 0.4,
@@ -271,6 +274,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   shockwave: {
+    angle: 0,
     color: { r: 255, g: 255, b: 255, w: 255 },
     background: { r: 0, g: 10, b: 30, w: 0 },
     origin: 0.5,
@@ -309,6 +313,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   glitch: {
+    angle: 0,
     color_a: { r: 255, g: 0, b: 90, w: 0 },
     color_b: { r: 0, g: 220, b: 255, w: 0 },
     background: BLACK,
@@ -357,7 +362,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     spill: 0.0,
     intensity: 1.0,
   },
-  rainbow: { speed: 0.2, spread: 1.0, offset: 0.0, saturation: 1.0, intensity: 1.0 },
+  rainbow: { angle: 0, speed: 0.2, spread: 1.0, offset: 0.0, saturation: 1.0, intensity: 1.0 },
   random: {
     speed: 2.0,
     color_a: { r: 255, g: 0, b: 0, w: 0 },
@@ -377,6 +382,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   water: {
+    angle: 0,
     deep: { r: 0, g: 5, b: 20, w: 0 },
     surface: { r: 0, g: 90, b: 130, w: 0 },
     crest: { r: 210, g: 250, b: 255, w: 80 },
@@ -388,6 +394,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   lava: {
+    angle: 0,
     rock: { r: 25, g: 8, b: 5, w: 0 },
     glow: { r: 200, g: 40, b: 0, w: 0 },
     hot: { r: 255, g: 220, b: 90, w: 20 },
@@ -406,6 +413,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   plasma: {
+    angle: 0,
     speed: 0.5,
     scale: 3.0,
     color_a: { r: 255, g: 0, b: 120, w: 0 },
@@ -423,6 +431,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   ripple: {
+    angle: 0,
     color: { r: 80, g: 180, b: 255, w: 60 },
     background: BLACK,
     period: 3.0,
@@ -434,6 +443,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   wind: {
+    angle: 0,
     color: { r: 220, g: 230, b: 210, w: 0 },
     background: BLACK,
     speed: 0.4,
@@ -445,6 +455,7 @@ export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
     intensity: 1.0,
   },
   leaves: {
+    angle: 0,
     color_a: { r: 120, g: 60, b: 10, w: 0 },
     color_b: { r: 250, g: 210, b: 90, w: 0 },
     density: 0.12,
@@ -755,7 +766,7 @@ export const PARAM_LIBRARY: Record<string, ParamMeta> = {
   angle: {
     label: "Angle",
     description:
-      "Which way the ramp runs, all the way round: 0 is left to right, 90 runs it up the bars, 180 turns it back the other way. On a Sweep it is where the seam sits.",
+      "Which way it runs, all the way round: 0 is left to right with every band standing straight up the bars, 90 runs it up the bars, 180 turns it back the other way; anything between leans it. On a gradient Sweep it is where the seam sits.",
     unit: "\u00b0",
     min: 0,
     max: 360,

@@ -209,7 +209,11 @@ export default function ParamsForm({ effect, params, onChange }: Props) {
   const sync = typeof params.sync === "number" ? params.sync : 0;
   const tempo = followsTempo(effect);
   // Held to the tempo, the effect's own speed no longer counts.
-  const keys = Object.keys(params).filter((key) => key !== "sync" && !(sync > 0 && TEMPO_KEYS.includes(key)));
+  // Settings added to an effect since a look was saved show at their default.
+  const defaults = DEFAULT_PARAMS[effect] ?? {};
+  const keys = [...Object.keys(params), ...Object.keys(defaults).filter((key) => !(key in params))].filter(
+    (key) => key !== "sync" && !(sync > 0 && TEMPO_KEYS.includes(key)),
+  );
   if (keys.length === 0 && !tempo) {
     return <p className="hint">This effect has no parameters.</p>;
   }
@@ -225,7 +229,7 @@ export default function ParamsForm({ effect, params, onChange }: Props) {
     <div className="params-form">
       {tempo && <TempoField effect={effect} sync={sync} onChange={setSync} />}
       {keys.map((key) => {
-        const value = params[key];
+        const value = key in params ? params[key] : defaults[key];
         const meta = paramMetaFor(key);
         return (
           <div key={key} className={isLayerStack(key, value) ? "params-field layers-field" : "params-field"}>

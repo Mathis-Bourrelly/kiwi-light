@@ -241,7 +241,11 @@ fn build_layers(params: &Value, grid: &[GridCell], depth: usize) -> Vec<Layer> {
 }
 
 pub(crate) fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Effect + Send> {
-    let effect = build_plain(spec, grid, depth);
+    let mut effect = build_plain(spec, grid, depth);
+    // Line effects are held straight on the rig: upright bands, or at `angle`.
+    if crate::straight::draws_along_line(&spec.effect, &spec.params) {
+        effect = crate::straight::Straight::wrap(effect, grid, num(&spec.params, "angle", 0.0));
+    }
     // `sync` holds any moving effect to the tempo: one move every so many beats.
     match spec.params.get("sync").and_then(Value::as_f64) {
         Some(beats) if beats > 0.0 => crate::tempo_sync::TempoSynced::wrap(effect, beats, &spec.effect),

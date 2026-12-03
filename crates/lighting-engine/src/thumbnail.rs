@@ -89,7 +89,8 @@ mod tests {
 
     #[test]
     fn a_moving_effect_gives_different_frames() {
-        let frames = render("chase", json!({ "speed": 1.0 }));
+        // Fast enough to move from one column of the thumbnail to the next.
+        let frames = render("chase", json!({ "speed": 20.0 }));
         assert!(frames.windows(2).any(|pair| !pair[0].iter().eq(pair[1].iter())));
     }
 
