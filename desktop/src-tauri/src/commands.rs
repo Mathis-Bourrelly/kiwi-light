@@ -148,13 +148,41 @@ pub fn get_presets_detailed(state: State<SharedEngine>) -> Vec<Preset> {
 #[tauri::command]
 pub fn add_preset(state: State<SharedEngine>, name: String, effect: String, params: Option<Value>) {
     let preset = Preset::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)));
-    state.lock().unwrap().add_preset(preset);
+    let mut engine = state.lock().unwrap();
+    // A look saved on the workbench is the user's own: keep it for every show.
+    engine.keep_preset(preset.clone());
+    engine.add_preset(preset);
 }
 
 #[tauri::command]
 pub fn update_preset(state: State<SharedEngine>, index: usize, name: String, effect: String, params: Option<Value>) -> bool {
     let preset = Preset::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)));
-    state.lock().unwrap().update_preset(index, preset)
+    let mut engine = state.lock().unwrap();
+    let updated = engine.update_preset(index, preset.clone());
+    if updated {
+        engine.keep_preset(preset);
+    }
+    updated
+}
+
+#[tauri::command]
+pub fn get_my_presets(state: State<SharedEngine>) -> Vec<Preset> {
+    state.lock().unwrap().my_presets.clone()
+}
+
+#[tauri::command]
+pub fn keep_show_preset(state: State<SharedEngine>, index: usize) -> bool {
+    state.lock().unwrap().keep_show_preset(index)
+}
+
+#[tauri::command]
+pub fn add_my_preset_to_show(state: State<SharedEngine>, index: usize) -> Option<String> {
+    state.lock().unwrap().add_my_preset_to_show(index)
+}
+
+#[tauri::command]
+pub fn remove_my_preset(state: State<SharedEngine>, index: usize) -> bool {
+    state.lock().unwrap().remove_my_preset(index)
 }
 
 #[tauri::command]

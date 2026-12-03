@@ -12,3 +12,6 @@
 
 # Python bytecode cache
 __pycache__/
+
+# The personal preset library kept across shows, saved beside show.lighting in dev
+/my_presets.json

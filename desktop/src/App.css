@@ -1935,3 +1935,14 @@ details[open] summary {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* The star on a show preset: hollow to keep it in My presets, filled once kept. */
+.cue-row-buttons .kept-star {
+  min-width: 26px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.cue-row-buttons .kept-star.kept {
+  color: #ffb648;
+}

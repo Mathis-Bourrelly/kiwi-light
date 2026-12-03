@@ -652,7 +652,12 @@ function App() {
             {activeTab === "sequences" && <SequenceEditor effects={effects} onChanged={refreshCues} />}
 
             {activeTab === "effects" && (
-              <EffectLibrary effects={effects} presetsVersion={presetsVersion} onLoadToWorkbench={loadToWorkbench} />
+              <EffectLibrary
+                effects={effects}
+                presetsVersion={presetsVersion}
+                onPresetsChanged={() => setPresetsVersion((version) => version + 1)}
+                onLoadToWorkbench={loadToWorkbench}
+              />
             )}
 
             {activeTab === "objects" && (

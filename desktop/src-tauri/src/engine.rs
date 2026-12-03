@@ -145,7 +145,40 @@ pub struct EngineState {
     /// While set, the frame is this single test pattern instead of the show.
     /// Never saved: it is a bench tool, and a show reopened later must play.
     pub pixel_test: Option<PixelTest>,
+    /// "My presets": the looks the user keeps across every show. Saved in a
+    /// file of their own next to the show, so opening another show keeps them.
+    pub my_presets: Vec<Preset>,
+    my_presets_path: PathBuf,
     output: Option<Box<dyn OutputBackend + Send>>,
+}
+
+/// Where My presets are kept: beside the show file, never inside it.
+fn my_presets_path(show_path: &std::path::Path) -> PathBuf {
+    show_path.with_file_name("my_presets.json")
+}
+
+/// The same look: same name, same effect, same settings.
+fn same_preset(a: &Preset, b: &Preset) -> bool {
+    a.name == b.name && serde_json::to_value(&a.effect).ok() == serde_json::to_value(&b.effect).ok()
+}
+
+/// Reads My presets. The first time there is no file yet, so it starts with
+/// the presets the user made in the current show: every one that is not a
+/// built-in preset left as it came.
+fn load_my_presets(path: &std::path::Path, show_presets: &[Preset]) -> Vec<Preset> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        return serde_json::from_str(&text).unwrap_or_default();
+    }
+    let built_in = default_presets();
+    let mine: Vec<Preset> = show_presets
+        .iter()
+        .filter(|preset| !built_in.iter().any(|original| same_preset(original, preset)))
+        .cloned()
+        .collect();
+    if let Ok(text) = serde_json::to_string_pretty(&mine) {
+        let _ = std::fs::write(path, text);
+    }
+    mine
 }
 
 /// Lights one LED of one bar, or the whole bar, to check how the rig is
@@ -200,6 +233,8 @@ impl EngineState {
             }
         };
 
+        let my_presets_path = my_presets_path(&path);
+        let my_presets = load_my_presets(&my_presets_path, &show.presets);
         let timeline = Timeline::new(show.cues, show.rig.logical_grid(), SEED);
         Self {
             patch: show.patch,
@@ -214,8 +249,59 @@ impl EngineState {
             show_path: path,
             bindings: show.bindings,
             pixel_test: None,
+            my_presets,
+            my_presets_path,
             output: None,
         }
+    }
+
+    fn persist_my_presets(&self) {
+        if let Ok(text) = serde_json::to_string_pretty(&self.my_presets) {
+            let _ = std::fs::write(&self.my_presets_path, text);
+        }
+    }
+
+    /// Keeps a copy of a preset in My presets. One of the same name there is
+    /// replaced, so saving again after an edit updates the kept copy instead
+    /// of piling up "Fire (2)", "Fire (3)".
+    pub fn keep_preset(&mut self, preset: Preset) {
+        match self.my_presets.iter_mut().find(|kept| kept.name == preset.name) {
+            Some(kept) => *kept = preset,
+            None => self.my_presets.push(preset),
+        }
+        self.persist_my_presets();
+    }
+
+    /// Keeps one of the show's presets in My presets.
+    pub fn keep_show_preset(&mut self, index: usize) -> bool {
+        let Some(preset) = self.presets.get(index).cloned() else { return false };
+        self.keep_preset(preset);
+        true
+    }
+
+    /// Puts one of My presets into the show, so cues can use it. Returns the
+    /// name it has in the show: numbered if the show already has another
+    /// preset of that name, unchanged if the show already holds this very look.
+    pub fn add_my_preset_to_show(&mut self, index: usize) -> Option<String> {
+        let mut preset = self.my_presets.get(index).cloned()?;
+        if self.presets.iter().any(|existing| same_preset(existing, &preset)) {
+            return Some(preset.name);
+        }
+        let taken: Vec<String> = self.presets.iter().map(|p| p.name.clone()).collect();
+        preset.name = unique_name(&taken, &preset.name);
+        let name = preset.name.clone();
+        self.add_preset(preset);
+        Some(name)
+    }
+
+    /// Forgets one of My presets. Shows that already hold a copy keep it.
+    pub fn remove_my_preset(&mut self, index: usize) -> bool {
+        if index >= self.my_presets.len() {
+            return false;
+        }
+        self.my_presets.remove(index);
+        self.persist_my_presets();
+        true
     }
 
     fn persist_show(&self) {
@@ -804,6 +890,77 @@ mod tests {
     }
 
     /// An engine pointed at a scratch file, so tests never touch the real show.
+    fn look(name: &str, color: (u8, u8, u8)) -> Preset {
+        Preset::new(name, solid(color))
+    }
+
+    #[test]
+    fn my_presets_survive_opening_another_show() {
+        let (dir, mut state) = engine();
+        state.keep_preset(look("Pink", (255, 128, 192)));
+
+        let other = dir.path().join("other.lighting");
+        state.export_show_to(&other, "Other").unwrap();
+        state.presets.clear();
+        state.open_show(&other).unwrap();
+        let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
+
+        assert_eq!(state.my_presets.len(), 1);
+        assert_eq!(reloaded.my_presets.len(), 1);
+        assert_eq!(reloaded.my_presets[0].name, "Pink");
+    }
+
+    #[test]
+    fn keeping_a_preset_again_updates_the_kept_copy() {
+        let (_dir, mut state) = engine();
+        state.keep_preset(look("Pink", (255, 128, 192)));
+        state.keep_preset(look("Pink", (255, 0, 128)));
+
+        assert_eq!(state.my_presets.len(), 1);
+        assert!(same_preset(&state.my_presets[0], &look("Pink", (255, 0, 128))));
+    }
+
+    #[test]
+    fn adding_my_preset_to_a_show_numbers_a_clashing_name_and_skips_a_copy() {
+        let (_dir, mut state) = engine();
+        let shown = state.presets.len();
+        state.keep_preset(look("Pink", (255, 128, 192)));
+
+        assert_eq!(state.add_my_preset_to_show(0).as_deref(), Some("Pink"));
+        assert_eq!(state.add_my_preset_to_show(0).as_deref(), Some("Pink"));
+        assert_eq!(state.presets.len(), shown + 1);
+
+        state.keep_preset(look("Pink", (255, 0, 128)));
+        assert_eq!(state.add_my_preset_to_show(0).as_deref(), Some("Pink (2)"));
+        assert_eq!(state.add_my_preset_to_show(9), None);
+    }
+
+    #[test]
+    fn my_presets_start_with_the_ones_the_user_made_not_the_built_in_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.lighting");
+        let mut first = EngineState::from_path(path.clone());
+        first.add_preset(look("Pink", (255, 128, 192)));
+        std::fs::remove_file(my_presets_path(&path)).unwrap();
+
+        let next = EngineState::from_path(path);
+        let names: Vec<&str> = next.my_presets.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Pink"]);
+    }
+
+    #[test]
+    fn removing_one_of_my_presets_leaves_the_show_alone() {
+        let (_dir, mut state) = engine();
+        state.keep_preset(look("Pink", (255, 128, 192)));
+        state.add_my_preset_to_show(0);
+        let shown = state.presets.len();
+
+        assert!(state.remove_my_preset(0));
+        assert!(!state.remove_my_preset(0));
+        assert!(state.my_presets.is_empty());
+        assert_eq!(state.presets.len(), shown);
+    }
+
     fn engine() -> (tempfile::TempDir, EngineState) {
         let dir = tempfile::tempdir().unwrap();
         let mut state = EngineState::from_path(dir.path().join("show.lighting"));
