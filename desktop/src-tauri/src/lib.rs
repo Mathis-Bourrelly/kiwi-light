@@ -39,6 +39,8 @@ pub fn run() {
             commands::reset_bar_layout,
             commands::add_bar,
             commands::remove_bar,
+            commands::set_pixels_per_bar,
+            commands::set_first_universe,
             commands::get_cues_detailed,
             commands::add_cue,
             commands::update_cue,

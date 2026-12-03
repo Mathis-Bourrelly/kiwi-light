@@ -52,6 +52,16 @@ pub struct Patch {
     pub pixel_format: PixelFormat,
     pub color_order: ColorOrder,
     pub pixel_direction: PixelDirection,
+    /// The universe the first pixel goes out on; the rest follow in order.
+    /// Nodes disagree on where counting starts: sACN begins at 1, while many
+    /// Art-Net nodes listen from 0 (a Clen CL-104PS takes 0-3 even though its
+    /// screen reads "ART 1-4"). Shows saved before this existed start at 1.
+    #[serde(default = "default_first_universe")]
+    pub first_universe: u32,
+}
+
+fn default_first_universe() -> u32 {
+    1
 }
 
 impl Patch {
@@ -76,7 +86,7 @@ impl Patch {
             .map(|universe_index| {
                 let start = universe_index * per_universe;
                 let end = ((universe_index + 1) * per_universe).min(total) - 1;
-                UniverseRange { universe: universe_index as u32 + 1, start_pixel: start, end_pixel: end }
+                UniverseRange { universe: self.first_universe + universe_index as u32, start_pixel: start, end_pixel: end }
             })
             .collect()
     }
@@ -100,6 +110,7 @@ mod tests {
             pixel_format: PixelFormat::Rgbw,
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
+            first_universe: 1,
         }
     }
 
@@ -130,5 +141,19 @@ mod tests {
                 UniverseRange { universe: 5, start_pixel: 512, end_pixel: 599 },
             ]
         );
+    }
+
+    #[test]
+    fn universes_count_up_from_the_first_universe() {
+        let patch = Patch { first_universe: 0, ..initial_patch() };
+        let universes: Vec<u32> = patch.universe_map().iter().map(|range| range.universe).collect();
+        assert_eq!(universes, vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_patch_saved_without_a_first_universe_starts_at_one() {
+        let json = r#"{"bars":1,"pixels_per_bar":10,"pixel_format":"RGBW","color_order":"RGBW","pixel_direction":"forward"}"#;
+        let patch: Patch = serde_json::from_str(json).unwrap();
+        assert_eq!(patch.first_universe, 1);
     }
 }

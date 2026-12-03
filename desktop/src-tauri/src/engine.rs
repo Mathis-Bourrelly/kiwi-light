@@ -37,6 +37,12 @@ const SHOW_CLOCK_HZ: u64 = 40;
 ///   /master   f|i -> set master intensity, in [0.0, 1.0]
 pub const OSC_PORT: u16 = 9000;
 
+/// Bounds for the patch settings the UI can change. A 2 m bar at 144 px/m is
+/// 288 pixels, so 1000 leaves room; 32767 is the highest universe Art-Net's
+/// 15-bit port address and sACN can both carry.
+const MAX_PIXELS_PER_BAR: usize = 1000;
+const MAX_UNIVERSE: u32 = 32767;
+
 // In development: outside src-tauri/ and desktop/ on purpose, since both are
 // watched by `tauri dev` and `vite` — saving inside them would trigger a full
 // app rebuild on every cue change or bar drag.
@@ -68,6 +74,7 @@ pub fn default_patch() -> Patch {
         pixel_format: PixelFormat::Rgbw,
         color_order: ColorOrder::Rgbw,
         pixel_direction: PixelDirection::Forward,
+        first_universe: 1,
     }
 }
 
@@ -232,6 +239,36 @@ impl EngineState {
             self.sync_patch_to_rig();
         }
         removed
+    }
+
+    /// Gives every bar the same pixel count, new bars included. Only while
+    /// nothing is going out: resizing the frame under a live output would
+    /// shift every pixel after the first bar onto its neighbour's address.
+    pub fn set_pixels_per_bar(&mut self, pixels: usize) -> Result<(), String> {
+        if self.mode != EngineMode::Simulation {
+            return Err("disarm before changing the patch".to_string());
+        }
+        if !(1..=MAX_PIXELS_PER_BAR).contains(&pixels) {
+            return Err(format!("pixels per bar must be between 1 and {MAX_PIXELS_PER_BAR}"));
+        }
+        self.patch.pixels_per_bar = pixels;
+        for bar in &mut self.rig.bars {
+            bar.pixel_count = pixels;
+        }
+        self.sync_layout();
+        Ok(())
+    }
+
+    pub fn set_first_universe(&mut self, universe: u32) -> Result<(), String> {
+        if self.mode != EngineMode::Simulation {
+            return Err("disarm before changing the patch".to_string());
+        }
+        if universe > MAX_UNIVERSE {
+            return Err(format!("the first universe must be between 0 and {MAX_UNIVERSE}"));
+        }
+        self.patch.first_universe = universe;
+        self.persist_show();
+        Ok(())
     }
 
     /// The patch's bar count and the timeline's frame size are both derived
@@ -709,6 +746,38 @@ mod tests {
 
     fn send(state: &mut EngineState, address: &str, args: Vec<OscArg>) -> bool {
         apply_osc(state, &OscMessage { address: address.to_string(), args })
+    }
+
+    #[test]
+    fn pixels_per_bar_resizes_every_bar_and_the_frame() {
+        let (_dir, mut state) = engine();
+        let bars = state.rig.bars.len();
+
+        state.set_pixels_per_bar(10).unwrap();
+
+        assert_eq!(state.patch.pixels_per_bar, 10);
+        assert!(state.rig.bars.iter().all(|bar| bar.pixel_count == 10));
+        assert_eq!(state.patch.total_pixels(), bars * 10);
+        assert_eq!(state.render_display_frame().len(), bars * 10);
+    }
+
+    #[test]
+    fn the_patch_cannot_change_while_armed() {
+        let (_dir, mut state) = engine();
+        state.mode = EngineMode::Armed;
+
+        assert!(state.set_pixels_per_bar(10).is_err());
+        assert!(state.set_first_universe(0).is_err());
+        assert_eq!(state.patch.first_universe, 1);
+    }
+
+    #[test]
+    fn the_first_universe_is_kept_in_the_saved_show() {
+        let (dir, mut state) = engine();
+        state.set_first_universe(0).unwrap();
+
+        let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
+        assert_eq!(reloaded.patch.first_universe, 0);
     }
 
     #[test]

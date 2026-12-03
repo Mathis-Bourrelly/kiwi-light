@@ -15,12 +15,34 @@ pub struct PatchInfo {
     pub bars: u32,
     pub pixels_per_bar: usize,
     pub total_pixels: usize,
+    pub first_universe: u32,
+    pub universe_count: usize,
 }
 
 #[tauri::command]
 pub fn get_patch_info(state: State<SharedEngine>) -> PatchInfo {
     let engine = state.lock().unwrap();
-    PatchInfo { bars: engine.patch.bars, pixels_per_bar: engine.patch.pixels_per_bar, total_pixels: engine.rig.total_pixels() }
+    PatchInfo {
+        bars: engine.patch.bars,
+        pixels_per_bar: engine.patch.pixels_per_bar,
+        total_pixels: engine.rig.total_pixels(),
+        first_universe: engine.patch.first_universe,
+        universe_count: engine.patch.universe_count(),
+    }
+}
+
+/// Returns the bar layout like add_bar/remove_bar, since the views resize
+/// along with the frame.
+#[tauri::command]
+pub fn set_pixels_per_bar(state: State<SharedEngine>, pixels: usize) -> Result<Vec<BarLayout>, String> {
+    let mut engine = state.lock().unwrap();
+    engine.set_pixels_per_bar(pixels)?;
+    Ok(engine.rig.bars.iter().map(bar_layout).collect())
+}
+
+#[tauri::command]
+pub fn set_first_universe(state: State<SharedEngine>, universe: u32) -> Result<(), String> {
+    state.lock().unwrap().set_first_universe(universe)
 }
 
 #[tauri::command]

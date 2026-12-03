@@ -92,6 +92,7 @@ mod tests {
             pixel_format: PixelFormat::Rgbw,
             color_order: ColorOrder::Rgbw,
             pixel_direction: PixelDirection::Forward,
+            first_universe: 1,
         }
     }
 

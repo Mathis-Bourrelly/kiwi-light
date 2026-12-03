@@ -41,7 +41,52 @@ function loadSidebarWidth(): number {
 }
 
 type Pixel = { r: number; g: number; b: number; w: number };
-type PatchInfo = { bars: number; pixels_per_bar: number; total_pixels: number };
+type PatchInfo = {
+  bars: number;
+  pixels_per_bar: number;
+  total_pixels: number;
+  first_universe: number;
+  universe_count: number;
+};
+
+/// A whole-number field that only commits on Enter or when focus leaves it, so
+/// typing "10" never passes through a 1-pixel patch on the way. Anything out of
+/// range snaps back to the current value.
+function CommitNumberInput(props: {
+  value: number;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  onCommit: (value: number) => void;
+}) {
+  const { value, min, max, disabled, onCommit } = props;
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  function commit() {
+    const parsed = Number(draft);
+    if (Number.isInteger(parsed) && parsed >= min && parsed <= max) {
+      if (parsed !== value) onCommit(parsed);
+    } else {
+      setDraft(String(value));
+    }
+  }
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      value={draft}
+      disabled={disabled}
+      onChange={(e) => setDraft(e.currentTarget.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
+  );
+}
 type EngineMode = "simulation" | "armed" | "live";
 type Diagnostics = {
   output_fps: number;
@@ -456,6 +501,28 @@ function App() {
     await applyBarCountChange("remove_bar", { index });
   }
 
+  // Like a bar count change, a new pixel count resizes the frame and every view.
+  async function changePixelsPerBar(pixels: number) {
+    setNetworkError([]);
+    try {
+      const layout = await invoke<BarPosition[]>("set_pixels_per_bar", { pixels });
+      setBarLayout(layout);
+      setPatch(await invoke<PatchInfo>("get_patch_info"));
+    } catch (err) {
+      setNetworkError([String(err)]);
+    }
+  }
+
+  async function changeFirstUniverse(universe: number) {
+    setNetworkError([]);
+    try {
+      await invoke("set_first_universe", { universe });
+      setPatch(await invoke<PatchInfo>("get_patch_info"));
+    } catch (err) {
+      setNetworkError([String(err)]);
+    }
+  }
+
   async function toggleBlackout() {
     claimLocalControl();
     const next = !blackout;
@@ -723,6 +790,36 @@ function App() {
                       </button>
                     )}
                   </div>
+                  {patch && (
+                    <div className="patch-settings">
+                      <label>
+                        Pixels per bar
+                        <CommitNumberInput
+                          value={patch.pixels_per_bar}
+                          min={1}
+                          max={1000}
+                          disabled={mode !== "simulation"}
+                          onCommit={changePixelsPerBar}
+                        />
+                      </label>
+                      <label>
+                        First universe
+                        <CommitNumberInput
+                          value={patch.first_universe}
+                          min={0}
+                          max={32767}
+                          disabled={mode !== "simulation"}
+                          onCommit={changeFirstUniverse}
+                        />
+                      </label>
+                      <p className="hint">
+                        {patch.universe_count === 1
+                          ? `Sends on universe ${patch.first_universe}.`
+                          : `Sends on universes ${patch.first_universe}–${patch.first_universe + patch.universe_count - 1}.`}{" "}
+                        Many Art-Net nodes count from 0 even when their screen starts at 1.
+                      </p>
+                    </div>
+                  )}
                   {networkError.length > 0 && (
                     <ul className="preflight-errors">
                       {networkError.map((e) => (
