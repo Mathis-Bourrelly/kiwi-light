@@ -85,41 +85,6 @@
   box-shadow: 0 1px 0 var(--border-soft);
 }
 
-.ne-tabs {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.ne-root .ne-tab {
-  flex: none;
-  padding: 6px 12px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: 12px;
-  border-radius: 4px;
-}
-
-.ne-root .ne-tab.on {
-  color: var(--fg);
-  background: var(--bg-input);
-  border-color: var(--border);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
-.ne-root .ne-tab.live {
-  color: var(--ne-live);
-}
-
-.ne-root .ne-tab-new {
-  font-size: 14px;
-  padding: 3px 10px;
-}
-
 .ne-transport {
   flex: none;
   display: flex;
@@ -173,7 +138,7 @@
 }
 
 .ne-library {
-  width: 248px;
+  width: 228px;
   padding: 10px;
   border-right: 1px solid #000;
 }
@@ -1421,4 +1386,242 @@ body.ne-grabbing * {
 
 .ne-root .ne-search {
   margin-top: 14px;
+}
+
+/* ---------- Create page: the show's looks and sequences ---------- */
+
+.ne-docs {
+  flex: none;
+  width: 200px;
+  overflow-y: auto;
+  padding: 6px 8px 10px;
+  background: #101114;
+  border-right: 1px solid #000;
+  scrollbar-width: thin;
+}
+
+.ne-docs-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.ne-docs-head .ne-section-title {
+  flex: 1;
+  margin: 6px 0;
+}
+
+.ne-docs-head .ne-chip {
+  padding: 2px 8px;
+}
+
+.ne-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ne-root .ne-doc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 6px 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.ne-doc span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-root .ne-doc:hover {
+  background: var(--bg-hover);
+}
+
+.ne-root .ne-doc.on {
+  border-color: var(--accent);
+  background: rgba(255, 138, 61, 0.1);
+}
+
+.ne-doc .effect-thumb {
+  flex: none;
+  width: 44px;
+  height: 22px;
+  border-radius: 3px;
+}
+
+.ne-doc-icon {
+  flex: none;
+  width: 44px;
+  text-align: center;
+  color: var(--fg-faint);
+}
+
+.ne-doc.live .ne-doc-icon {
+  color: var(--ne-live);
+}
+
+.ne-doc-kind {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #111;
+  background: var(--ne-look);
+}
+
+.ne-doc-kind.sequence {
+  background: var(--ne-flow);
+}
+
+.ne-root .ne-doc-name {
+  width: 260px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ne-topbar-spacer {
+  flex: 1;
+}
+
+/* A look's output: where its picture leaves the graph. */
+.ne-output-dock {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 12px;
+  background: #101114;
+  border-bottom: 1px solid var(--border);
+}
+
+.ne-output-dock .ne-section-title {
+  margin: 0;
+}
+
+.ne-output-dock .effect-thumb {
+  width: 90px;
+  height: 26px;
+  border-radius: 3px;
+}
+
+.ne-node.output {
+  border-color: var(--ne-look);
+}
+
+.ne-output-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #111;
+  background: var(--ne-look);
+}
+
+.ne-kind-link { --ne-kind: #f2b544; }
+
+/* The rig, live, above the inspector. */
+.mini-rig {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+  background: #08090a;
+  border-bottom: 1px solid #000;
+}
+
+.mini-rig canvas {
+  height: 120px;
+  width: auto;
+  max-width: 100%;
+  image-rendering: pixelated;
+  aspect-ratio: auto;
+}
+
+/* Quick look: a shape and a colour. */
+.ne-quick-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.ne-quick {
+  width: min(880px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border: 1px solid #2b2e35;
+  border-radius: 8px;
+  background: #15161a;
+  color: #d6d8dc;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.ne-quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ne-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+}
+
+.ne-quick-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #25272d;
+  border-radius: 5px;
+  background: #1b1c21;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ne-quick-tile:hover {
+  border-color: #3a3e47;
+}
+
+.ne-quick-tile.on {
+  border-color: #ff8a3d;
+  box-shadow: 0 0 0 1px #ff8a3d;
+}
+
+.ne-quick-tile .effect-thumb {
+  width: 100%;
+  height: 26px;
+  border-radius: 3px;
+}
+
+.ne-quick-foot {
+  margin-top: 14px;
+  align-items: center;
+  justify-content: space-between;
 }

@@ -12,7 +12,9 @@ import {
   clipEnd,
   Color,
   compile,
+  compileLook,
   connect,
+  copyOfLook,
   DEFAULT_CLIP_SECONDS,
   defaultData,
   displayName,
@@ -23,6 +25,8 @@ import {
   GNode,
   Graph,
   graphFromSequence,
+  graphOfLook,
+  Look,
   HEADER,
   isColor,
   inputOf,
@@ -63,9 +67,9 @@ import {
   Wire,
 } from "./graph";
 import Timeline, { PlayheadClock, snap } from "./Timeline";
+import { MiniRig } from "../RigView";
+import type { Engine } from "../useEngine";
 import "./nodes.css";
-
-type Look = { name: string; effect: EffectSpec };
 type Status = {
   name: string | null;
   step: number | null;
@@ -81,8 +85,17 @@ type Selection = { kind: "node" | "wire" | "clip"; id: string } | null;
 type Built = { nodes: GNode[]; wires: Wire[]; root: string };
 
 /// Something in the library that becomes nodes when dropped: a preset opens
-/// into the nodes it is made of.
-type LibItem = { key: string; label: string; title: string; build: (x: number, y: number) => Built; thumb?: EffectSpec; kind: NodeKind };
+/// into the nodes it is made of, a look of the show comes in linked. One
+/// with `open` opens when clicked instead of showing on the rig.
+type LibItem = {
+  key: string;
+  label: string;
+  title: string;
+  build: (x: number, y: number) => Built;
+  thumb?: EffectSpec;
+  kind: NodeKind;
+  open?: () => void;
+};
 
 /// A wire let go on nothing: the menu of what fits on its free end.
 type MenuItem = { key: string; label: string; detail?: string; kind?: NodeKind; thumb?: EffectSpec; swatch?: string; run: () => void };
@@ -121,19 +134,15 @@ function savedName(name: string) {
   return name.trim() || "Untitled";
 }
 
-function freshName(sequences: Sequence[]) {
-  let n = sequences.length + 1;
-  while (sequences.some((s) => s.name === `Show ${n}`)) n++;
-  return `Show ${n}`;
+function freshName(taken: { name: string }[], base: string) {
+  let n = taken.length + 1;
+  while (taken.some((s) => s.name === `${base} ${n}`)) n++;
+  return `${base} ${n}`;
 }
 
 function wirePath(a: { x: number; y: number }, b: { x: number; y: number }) {
   const dx = Math.max(60, Math.abs(b.x - a.x) * 0.5);
   return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;
-}
-
-function sameLook(a: Look, b: Look) {
-  return a.name === b.name && JSON.stringify(a.effect) === JSON.stringify(b.effect);
 }
 
 function toHex({ r, g, b }: Color) {
@@ -207,12 +216,17 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
   );
 }
 
-/// The Nodes window: a timeline of clips on top, the looks they play below,
-/// built from effects, mixes and modifiers that drive any parameter over
-/// time.
-export default function NodeEditor() {
+/// The Create page: the looks and sequences of the show on the left, the
+/// nodes of the one open in the middle. A look is a graph with an output; a
+/// sequence adds a timeline of clips on top, each playing a look.
+export default function NodeEditor({ engine }: { engine?: Engine }) {
   const [sequences, setSequences] = useState<Sequence[]>([]);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  /// The look open instead of a sequence, by id.
+  const [lookId, setLookId] = useState<string | null>(null);
+  /// The show's looks: what cues and sequences link to.
+  const [showLooks, setShowLooks] = useState<Look[]>([]);
+  const [quick, setQuick] = useState<{ shape: string; colour: string } | null>(null);
   const [name, setName] = useState("");
   const [graph, setGraph] = useState<Graph | null>(null);
   /// True while the open show is still the Shows-tab version, laid out here
@@ -237,8 +251,8 @@ export default function NodeEditor() {
   const [dragHint, setDragHint] = useState<{ x: number; y: number; text: string; ok: boolean } | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const state = useRef({ graph, view, name, openIndex });
-  state.current = { graph, view, name, openIndex };
+  const state = useRef({ graph, view, name, openIndex, lookId });
+  state.current = { graph, view, name, openIndex, lookId };
   const saveTimer = useRef<number | null>(null);
   const dirty = useRef(false);
 
@@ -252,23 +266,46 @@ export default function NodeEditor() {
     return loaded;
   }
 
-  async function loadLibrary() {
+  async function loadLibrary(): Promise<Look[]> {
     const [names, presets, mine] = await Promise.all([
       invoke<string[]>("list_effects"),
       invoke<Look[]>("get_presets_detailed"),
       invoke<Look[]>("get_my_presets"),
     ]);
     setEffects(names.filter((n) => n !== "layers"));
-    setLooks([...mine, ...presets.filter((p) => !mine.some((m) => sameLook(m, p)))]);
+    setLooks(mine);
+    setShowLooks(presets);
+    return presets;
+  }
+
+  function openLookNow(look: Look) {
+    setSelection(null);
+    const next = separate(graphOfLook(look));
+    setOpenIndex(null);
+    setLookId(look.id);
+    state.current.lookId = look.id;
+    setName(look.name);
+    setGraph(next);
+    setView(next.view);
+    setConverted(false);
+    localStorage.setItem("kiwi.create.open", `look:${look.id}`);
+  }
+
+  async function openLook(look: Look) {
+    await flush();
+    openLookNow(look);
   }
 
   function openFrom(list: Sequence[], index: number | null) {
     setSelection(null);
+    setLookId(null);
+    state.current.lookId = null;
     if (index === null || !list[index]) {
       setOpenIndex(null);
       setGraph(null);
       return;
     }
+    localStorage.setItem("kiwi.create.open", `sequence:${list[index].name}`);
     const sequence = list[index];
     const next = separate(sequence.graph ? migrate(structuredClone(sequence.graph)) : graphFromSequence(sequence));
     setOpenIndex(index);
@@ -280,11 +317,16 @@ export default function NodeEditor() {
 
   useEffect(() => {
     (async () => {
-      const list = await loadSequences();
-      const first = list.findIndex((s) => s.graph);
-      openFrom(list, first >= 0 ? first : list.length > 0 ? 0 : null);
+      const [list, presets] = await Promise.all([loadSequences(), loadLibrary()]);
+      // Back to what was open last, else the first sequence, else the first look.
+      const last = localStorage.getItem("kiwi.create.open") ?? "";
+      const look = last.startsWith("look:") ? presets.find((p) => `look:${p.id}` === last) : undefined;
+      const sequence = last.startsWith("sequence:") ? list.findIndex((s) => `sequence:${s.name}` === last) : -1;
+      if (look) openLookNow(look);
+      else if (sequence >= 0) openFrom(list, sequence);
+      else if (list.length > 0) openFrom(list, 0);
+      else if (presets.length > 0) openLookNow(presets[0]);
     })();
-    loadLibrary();
 
     const timer = window.setInterval(async () => {
       setStatus(await invoke<Status>("get_sequence_status"));
@@ -316,7 +358,15 @@ export default function NodeEditor() {
     saveTimer.current = null;
     if (!dirty.current) return;
     dirty.current = false;
-    const { graph: g, view: v, name: n, openIndex: index } = state.current;
+    const { graph: g, view: v, name: n, openIndex: index, lookId: id } = state.current;
+    if (g && id) {
+      const look: Look = { id, name: savedName(n), effect: compileLook(g).effect, graph: { ...g, view: v } };
+      await invoke("save_look", { ...look });
+      setShowLooks((list) => list.map((l) => (l.id === id ? look : l)));
+      setSaving("saved");
+      emit(PRESETS_CHANGED);
+      return;
+    }
     if (!g || index === null) return;
     const compiled = compile(g);
     const sequence: Sequence = {
@@ -341,9 +391,17 @@ export default function NodeEditor() {
   }
 
   function commit(next: Graph) {
+    // A look's first look node is its output until another is picked.
+    if (state.current.lookId && !next.nodes.some((n) => n.id === next.output)) {
+      next = { ...next, output: next.nodes.find((n) => isLook(n.data.kind))?.id ?? null };
+    }
     setGraph(next);
     state.current.graph = next;
     scheduleSave();
+    if (state.current.lookId && next.output && !status?.name) {
+      const spec = lookSpec(next, next.output);
+      preview.schedule(spec.effect, spec.params);
+    }
   }
 
   function setTimeline(timeline: TimelineData) {
@@ -367,7 +425,7 @@ export default function NodeEditor() {
   async function newShow() {
     await flush();
     const sequence: Sequence = {
-      name: freshName(sequences),
+      name: freshName(sequences, "Sequence"),
       steps: [],
       ending: { type: "loop" },
       graph: emptyGraph(),
@@ -383,6 +441,119 @@ export default function NodeEditor() {
     if (openIndex === null) return;
     await flush();
     await invoke("play_sequence", { index: openIndex });
+  }
+
+  async function removeSequence() {
+    if (openIndex === null || !window.confirm(`Delete the sequence "${savedName(name)}"?`)) return;
+    dirty.current = false;
+    await invoke("remove_sequence", { index: openIndex });
+    const list = await loadSequences();
+    openFrom(list, null);
+    emit(SEQUENCES_CHANGED);
+  }
+
+  async function duplicateSequence() {
+    if (openIndex === null) return;
+    await flush();
+    await invoke("duplicate_sequence", { index: openIndex });
+    const list = await loadSequences();
+    openFrom(list, list.length - 1);
+    emit(SEQUENCES_CHANGED);
+  }
+
+  // ------------------------------------------------------------------ looks
+
+  /// Saves a new look and opens it.
+  async function createLook(name: string, graphNow: Graph) {
+    await flush();
+    const effect = compileLook(graphNow).effect;
+    const id = await invoke<string>("save_look", { id: "", name, effect, graph: graphNow });
+    const presets = await loadLibrary();
+    emit(PRESETS_CHANGED);
+    const look = presets.find((p) => p.id === id);
+    if (look) openLookNow(look);
+  }
+
+  async function newLook() {
+    await createLook(freshName(showLooks, "Look"), { ...emptyGraph(), output: null });
+  }
+
+  /// A shape painted with a colour: the two nodes, wired, the shape the output.
+  async function quickLook(shape: string, colour: string) {
+    setQuick(null);
+    const colourNode = makeNode({ kind: "effect", name: effectLabel(colour), effect: colour, params: defaultParamsFor(colour) }, 40, 150);
+    const shapeNode = makeNode({ kind: "effect", name: effectLabel(shape), effect: shape, params: defaultParamsFor(shape) }, 310, 60);
+    const g: Graph = {
+      ...emptyGraph(),
+      nodes: [colourNode, shapeNode],
+      wires: [{ id: newId(), from: colourNode.id, fromPort: "look", to: shapeNode.id, toPort: "color" }],
+      output: shapeNode.id,
+    };
+    await createLook(`${effectLabel(shape)} ${effectLabel(colour).toLowerCase()}`, separate(g));
+  }
+
+  async function removeLook() {
+    if (!lookId || !window.confirm(`Delete the look "${savedName(name)}"? Cues and sequences linked to it go dark.`)) return;
+    dirty.current = false;
+    await invoke("remove_look", { id: lookId });
+    await loadLibrary();
+    emit(PRESETS_CHANGED);
+    setLookId(null);
+    state.current.lookId = null;
+    setGraph(null);
+  }
+
+  async function duplicateLook() {
+    if (!lookId) return;
+    await flush();
+    const id = await invoke<string | null>("duplicate_look", { id: lookId });
+    const presets = await loadLibrary();
+    emit(PRESETS_CHANGED);
+    const look = presets.find((p) => p.id === id);
+    if (look) openLookNow(look);
+  }
+
+  /// Keeps the open look in My presets, for every show.
+  async function keepLook() {
+    if (!lookId) return;
+    await flush();
+    const index = showLooks.findIndex((l) => l.id === lookId);
+    if (index >= 0 && (await invoke<boolean>("keep_show_preset", { index }))) {
+      flash(`"${savedName(name)}" is in My presets`);
+      loadLibrary();
+    }
+  }
+
+  /// Replaces a link by a copy of the nodes of the look it points at: from
+  /// then on it is this graph's own, and edits to the look no longer reach it.
+  function detach(id: string) {
+    const current = state.current.graph;
+    const target = node(id);
+    if (!current || !target || target.data.kind !== "link") return;
+    const linkId = target.data.id;
+    const look = showLooks.find((l) => l.id === linkId) ?? looks.find((l) => l.id === linkId);
+    const built = look ? copyOfLook(look, 0, 0) : null;
+    if (!built) {
+      flash("That look no longer exists");
+      return;
+    }
+    const root = built.nodes.find((n) => n.id === built.root)!;
+    const [dx, dy] = [target.x - root.x, target.y - root.y];
+    built.nodes.forEach((n) => {
+      n.x += dx;
+      n.y += dy;
+    });
+    commit(
+      separate({
+        ...current,
+        nodes: [...current.nodes.filter((n) => n.id !== id), ...built.nodes],
+        wires: [...current.wires.filter((w) => w.to !== id).map((w) => (w.from === id ? { ...w, from: built.root } : w)), ...built.wires],
+        timeline: { ...current.timeline, clips: current.timeline.clips.map((c) => (c.node === id ? { ...c, node: built.root } : c)) },
+        output: current.output === id ? built.root : current.output,
+      }),
+    );
+    setSelection({ kind: "node", id: built.root });
+    flash(`Detached: ${built.nodes.length} nodes of its own`);
   }
 
   async function stop() {
@@ -518,9 +689,21 @@ export default function NodeEditor() {
     return el?.dataset.clip ?? null;
   }
 
+  function outputAt(clientX: number, clientY: number) {
+    return !!(document.elementFromPoint(clientX, clientY) as HTMLElement | null)?.closest("[data-output]");
+  }
+
+  /// Where a look can be let go to play: a sequence's timeline, or a look's
+  /// Output bar.
+  function overPlayTarget(clientX: number, clientY: number) {
+    return state.current.lookId ? outputAt(clientX, clientY) : !!(clipAt(clientX, clientY) || laneAt(clientX, clientY));
+  }
+
   /// Puts a look on the timeline: onto a clip it replaces that clip's look,
-  /// onto an empty lane it starts a new clip there.
+  /// onto an empty lane it starts a new clip there. In a look, let go on the
+  /// Output bar it becomes the look's output.
   function placeOnTimeline(graphNow: Graph, nodeId: string, clientX: number, clientY: number): Graph | null {
+    if (state.current.lookId) return outputAt(clientX, clientY) ? { ...graphNow, output: nodeId } : null;
     const clipId = clipAt(clientX, clientY);
     if (clipId) {
       setSelection({ kind: "clip", id: clipId });
@@ -537,6 +720,7 @@ export default function NodeEditor() {
   }
 
   function updateDropHint(clientX: number, clientY: number) {
+    if (state.current.lookId) return;
     const lane = clipAt(clientX, clientY) ? null : laneAt(clientX, clientY);
     setDropHint(lane ? { ...lane, length: DEFAULT_CLIP_SECONDS } : null);
   }
@@ -646,7 +830,7 @@ export default function NodeEditor() {
     setPending({ ...fixed, type, ...toWorld(event.clientX, event.clientY) });
     document.body.classList.add("ne-grabbing");
 
-    const onTimeline = (x: number, y: number) => type === "look" && fixed.side === "out" && !!(clipAt(x, y) || laneAt(x, y));
+    const onTimeline = (x: number, y: number) => type === "look" && fixed.side === "out" && overPlayTarget(x, y);
 
     track(
       (e) => {
@@ -659,7 +843,10 @@ export default function NodeEditor() {
           const ok = hit.dataset.side !== fixed.side && fits;
           hint = { text: ok ? `→ ${hit.dataset.title}` : `✕ ${hit.dataset.title} takes ${hit.dataset.type === "look" ? "a look" : "a modifier"}`, ok };
         } else if (onTimeline(e.clientX, e.clientY)) {
-          hint = { text: clipAt(e.clientX, e.clientY) ? "Play it in this clip" : "Play it here", ok: true };
+          hint = {
+            text: state.current.lookId ? "Make it the look's output" : clipAt(e.clientX, e.clientY) ? "Play it in this clip" : "Play it here",
+            ok: true,
+          };
         } else {
           hint = { text: "Let go to see what fits here", ok: true };
         }
@@ -790,12 +977,29 @@ export default function NodeEditor() {
       key: `preset-${i}`,
       kind: "effect",
       label: look.name,
-      title: isComposite(look.effect.effect) ? "Preset · opens into the looks it is made of" : `Preset · ${effectLabel(look.effect.effect)}`,
+      title: "My preset · comes in as a copy of its nodes",
       thumb: look.effect,
-      build: (x, y) => nodesFromSpec(look.effect, look.name, x, y),
+      build: (x, y) => copyOfLook(look, x, y) ?? nodesFromSpec(look.effect, look.name, x, y),
     }));
     return { combine, modifiers, presets };
   }, [looks]);
+
+  /// The show's looks: clicked, one opens; dragged into another look or a
+  /// sequence, it comes in linked.
+  const showItems: LibItem[] = useMemo(
+    () =>
+      showLooks.map((look) => ({
+        key: `look-${look.id}`,
+        kind: "link" as NodeKind,
+        label: look.name,
+        title: "Click to edit · drag into a sequence or another look to use it, linked",
+        thumb: { effect: "look", params: { id: look.id } },
+        build: (x: number, y: number) => single({ kind: "link", id: look.id, name: look.name }, x, y),
+        open: () => openLook(look),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [showLooks],
+  );
 
   function effectItem(n: string): LibItem {
     return {
@@ -842,7 +1046,7 @@ export default function NodeEditor() {
   function dropItem(item: LibItem, clientX: number, clientY: number) {
     const current = state.current.graph;
     if (!current) return;
-    if (isLook(item.kind) && (clipAt(clientX, clientY) || laneAt(clientX, clientY))) {
+    if (isLook(item.kind) && overPlayTarget(clientX, clientY)) {
       const spot = freeSpot();
       const built = item.build(spot.x, spot.y);
       const placed = placeOnTimeline(withBuilt(current, built), built.root, clientX, clientY);
@@ -863,7 +1067,7 @@ export default function NodeEditor() {
     if (!current) return;
     const spot = freeSpot();
     const built = item.build(spot.x, spot.y);
-    if (!isLook(item.kind)) {
+    if (!isLook(item.kind) || state.current.lookId) {
       commit(withBuilt(current, built));
       setSelection({ kind: "node", id: built.root });
       return;
@@ -896,6 +1100,7 @@ export default function NodeEditor() {
         setGhost(null);
         setDropHint(null);
         if (started && e.type === "pointerup") dropItem(item, e.clientX, e.clientY);
+        else if (!started && item.open) item.open();
         else if (!started && item.thumb && !status?.name) preview.now(item.thumb.effect, item.thumb.params);
       },
     );
@@ -918,10 +1123,12 @@ export default function NodeEditor() {
 
   // ------------------------------------------------------------- rendering
 
-  const compiled = useMemo(() => (graph ? compile(graph) : null), [graph]);
+  const compiled = useMemo(() => (graph && !lookId ? compile(graph) : null), [graph, lookId]);
+  const lookCheck = useMemo(() => (graph && lookId ? compileLook(graph) : null), [graph, lookId]);
+  const problems = (lookId ? lookCheck?.problems : compiled?.problems) ?? [];
   const running = status?.name ?? null;
   const isRunning = running !== null && running === savedName(name);
-  const problemNodes = new Set(compiled?.problems.map((p) => p.node).filter(Boolean));
+  const problemNodes = new Set(problems.map((p) => p.node).filter(Boolean));
   const selectedNode = selection?.kind === "node" ? node(selection.id) : undefined;
   const selectedClip = selection?.kind === "clip" ? graph?.timeline.clips.find((c) => c.id === selection.id) : undefined;
   const linkedNode = selectedNode?.id ?? null;
@@ -960,6 +1167,8 @@ export default function NodeEditor() {
       }
       case "mix":
         return `${BLENDS.find((b) => b.value === d.blend)?.label} · ${Math.round(d.opacity * 100)}%`;
+      case "link":
+        return showLooks.some((l) => l.id === d.id) ? "linked look" : "missing look";
       case "alternate":
       case "random":
       case "wave":
@@ -1047,6 +1256,7 @@ export default function NodeEditor() {
       attachedNode === n.id ? "attached" : "",
       problemNodes.has(n.id) ? "problem" : "",
       n.data.kind === "effect" && isColorEffect(n.data.effect) ? "ne-role-color" : "",
+      lookId && graph!.output === n.id ? "output" : "",
     ].join(" ");
     const spec = look ? specOf(n.id) : null;
     const foldable = look && paramPorts(n, graph!).length > 0;
@@ -1076,6 +1286,20 @@ export default function NodeEditor() {
           <span className="ne-node-accent" />
           <span className="ne-node-title">{displayName(n)}</span>
           <span className="ne-node-sub">{subtitle(n)}</span>
+          {lookId && graph!.output === n.id && <span className="ne-output-badge">OUT</span>}
+          {n.data.kind === "link" && (
+            <button
+              className="ne-node-tool"
+              title="Edit the look it links to"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                const target = showLooks.find((l) => n.data.kind === "link" && l.id === n.data.id);
+                if (target) openLook(target);
+              }}
+            >
+              ↗
+            </button>
+          )}
           {composite && (
             <button
               className="ne-node-tool"
@@ -1166,7 +1390,9 @@ export default function NodeEditor() {
         items: [
           { key: "mix-base", label: "Mix · bottom", detail: "another look goes on top", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "base") },
           { key: "mix-top", label: "Mix · top", detail: "goes on top of another look", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "top") },
-          { key: "timeline", label: "The timeline", detail: "a clip at the end of track 1", run: () => finish(appendClip(g, m.node)) },
+          lookId
+            ? { key: "output", label: "The look's output", detail: "this is the look", run: () => finish({ ...g, output: m.node }) }
+            : { key: "timeline", label: "The timeline", detail: "a clip at the end of track 1", run: () => finish(appendClip(g, m.node)) },
         ],
       });
       const inputs = g.nodes
@@ -1594,12 +1820,29 @@ export default function NodeEditor() {
     if (!selectedNode) {
       return (
         <div className="ne-inspector-body">
-          <div className="ne-section-title">Show</div>
-          <input className="ne-input" value={name} onChange={(e) => rename(e.currentTarget.value)} placeholder="Show name" />
-          <p className="ne-hint">Give it the name of an OBS scene and that scene starts it.</p>
+          <div className="ne-section-title">{lookId ? "Look" : "Sequence"}</div>
+          <input className="ne-input" value={name} onChange={(e) => rename(e.currentTarget.value)} placeholder="Name" />
+          {lookId ? (
+            <p className="ne-hint">Cues and sequences that use this look follow every change made here.</p>
+          ) : (
+            <p className="ne-hint">A cue plays it from the top. Give it the name of an OBS scene and that scene starts it.</p>
+          )}
+          <div className="ne-row ne-node-actions">
+            <button className="ne-btn" onClick={lookId ? duplicateLook : duplicateSequence} title="A copy of its own, linked to nothing">
+              Duplicate
+            </button>
+            {lookId && (
+              <button className="ne-btn" onClick={keepLook} title="Keep a copy for every show">
+                Keep in My presets
+              </button>
+            )}
+            <button className="ne-btn danger" onClick={lookId ? removeLook : removeSequence}>
+              Delete
+            </button>
+          </div>
           <div className="ne-section-title">Check</div>
-          {compiled && compiled.problems.length === 0 && <p className="ne-ok">Ready to play</p>}
-          {compiled?.problems.map((p, i) => (
+          {problems.length === 0 && <p className="ne-ok">{lookId ? "Ready" : "Ready to play"}</p>}
+          {problems.map((p, i) => (
             <button
               key={i}
               className="ne-problem"
@@ -1613,6 +1856,8 @@ export default function NodeEditor() {
           ))}
           <div className="ne-section-title">How it works</div>
           <ul className="ne-help">
+            <li>A look is nodes with an output. A sequence puts looks on a timeline, in seconds.</li>
+            <li>Drag a look from the list on the left into a sequence: it comes in linked, and follows the look. Detach it to make it a copy.</li>
             <li>Drop presets and effects on the timeline: each becomes a clip, and a node below.</li>
             <li>Shapes draw white light; colours fill the rig. Plug a colour into a shape's Colour and the shape takes its colours.</li>
             <li>Gradient, Noise, Plasma, Color Noise and Fade take whole looks in place of their two colours, and fade between them.</li>
@@ -1681,6 +1926,37 @@ export default function NodeEditor() {
           </p>
         )}
 
+        {lookId && isLook(d.kind) && graph.output !== n.id && (
+          <button className="ne-btn" onClick={() => commit({ ...graph, output: n.id })}>
+            Make this the look's output
+          </button>
+        )}
+
+        {d.kind === "link" && (
+          <>
+            <p className="ne-hint">
+              {showLooks.some((l) => l.id === d.id)
+                ? `Linked to the look "${d.name}": it plays whatever that look is now.`
+                : "The look it linked to was deleted: it plays dark."}
+            </p>
+            <div className="ne-row ne-node-actions">
+              <button
+                className="ne-btn"
+                onClick={() => {
+                  const target = showLooks.find((l) => l.id === d.id);
+                  if (target) openLook(target);
+                }}
+                disabled={!showLooks.some((l) => l.id === d.id)}
+              >
+                Edit the look
+              </button>
+              <button className="ne-btn" onClick={() => detach(n.id)} title="Copy its nodes here: edits to the look no longer reach it">
+                Detach
+              </button>
+            </div>
+          </>
+        )}
+
         {d.kind === "effect" && isComposite(d.effect) && (
           <button className="ne-btn ne-open" onClick={() => openIntoNodes(n.id)}>
             ⊞ Open into its looks — one node each, every setting showing
@@ -1737,6 +2013,48 @@ export default function NodeEditor() {
     );
   }
 
+  // ------------------------------------------------------------- quick look
+
+  /// A shape and a colour: the quickest way to a look.
+  function renderQuickLook() {
+    if (!quick) return null;
+    const shapes = effects.filter((n) => !isColorEffect(n));
+    const colours = effects.filter(isColorEffect);
+    const tile = (n: string, on: boolean, pick: () => void) => (
+      <button key={n} className={`ne-quick-tile${on ? " on" : ""}`} onClick={pick} title={effectLabel(n)}>
+        <EffectThumbnail effect={n} params={defaultParamsFor(n)} />
+        <span>{effectLabel(n)}</span>
+      </button>
+    );
+    // Inside the editor rather than portalled out, so it keeps the editor's look.
+    return (
+      <div className="ne-quick-overlay" onPointerDown={() => setQuick(null)}>
+        <div className="ne-quick" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="ne-quick-head">
+            <span>Quick look</span>
+            <button className="ne-btn" onClick={() => setQuick(null)}>
+              ✕
+            </button>
+          </div>
+          <div className="ne-section-title">1 · A shape</div>
+          <div className="ne-quick-grid">{shapes.map((n) => tile(n, quick.shape === n, () => setQuick({ ...quick, shape: n })))}</div>
+          <div className="ne-section-title">2 · A colour</div>
+          <div className="ne-quick-grid">{colours.map((n) => tile(n, quick.colour === n, () => setQuick({ ...quick, colour: n })))}</div>
+          <div className="ne-row ne-quick-foot">
+            <span className="ne-hint">
+              {quick.shape && quick.colour
+                ? `${effectLabel(quick.shape)}, painted with ${effectLabel(quick.colour)}: two nodes, wired, ready to tweak.`
+                : "Pick one of each."}
+            </span>
+            <button className="ne-btn ne-play" disabled={!quick.shape || !quick.colour} onClick={() => quickLook(quick.shape, quick.colour)}>
+              Create
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ----------------------------------------------------------------- layout
 
   const grid = 24 * view.zoom;
@@ -1744,43 +2062,92 @@ export default function NodeEditor() {
   return (
     <div className="ne-root">
       <header className="ne-topbar">
-        <nav className="ne-tabs">
-          {sequences.map((s, i) => (
-            <button
-              key={i}
-              className={`ne-tab${i === openIndex ? " on" : ""}${running === s.name ? " live" : ""}`}
-              onClick={() => openShow(i)}
-              title={s.graph ? "Built with nodes" : "Built in the Shows tab: opens here as clips"}
-            >
-              {s.graph ? "◆" : "◇"} {s.name}
-            </button>
-          ))}
-          <button className="ne-tab ne-tab-new" onClick={newShow} title="A new show built with nodes">
-            ＋
-          </button>
-        </nav>
+        {graph && (
+          <>
+            <span className={`ne-doc-kind ${lookId ? "look" : "sequence"}`}>{lookId ? "Look" : "Sequence"}</span>
+            <input className="ne-input ne-doc-name" value={name} onChange={(e) => rename(e.currentTarget.value)} placeholder="Name" />
+          </>
+        )}
+        <span className="ne-topbar-spacer" />
         <div className="ne-transport">
-          {isRunning ? (
-            <button className="ne-btn ne-stop" onClick={stop}>
-              ■ Stop
-            </button>
-          ) : (
-            <button className="ne-btn ne-play" onClick={play} disabled={!compiled || compiled.steps.length === 0}>
-              ▶ Play
+          {lookId && graph && (
+            <button
+              className="ne-btn ne-play"
+              onClick={() => lookCheck && preview.now(lookCheck.effect.effect, lookCheck.effect.params)}
+              title="Show this look on the rig"
+            >
+              ◉ Show on rig
             </button>
           )}
+          {!lookId &&
+            graph &&
+            (isRunning ? (
+              <button className="ne-btn ne-stop" onClick={stop}>
+                ■ Stop
+              </button>
+            ) : (
+              <button className="ne-btn ne-play" onClick={play} disabled={!compiled || compiled.steps.length === 0}>
+                ▶ Play
+              </button>
+            ))}
         </div>
       </header>
 
       <div className="ne-main">
+        <aside className="ne-docs">
+          <div className="ne-docs-head">
+            <span className="ne-section-title">Looks</span>
+            <button className="ne-chip" onClick={() => setQuick({ shape: "", colour: "" })} title="A shape and a colour, in two clicks">
+              ⚡ Quick
+            </button>
+            <button className="ne-chip" onClick={newLook} title="An empty look">
+              ＋
+            </button>
+          </div>
+          <div className="ne-doc-list">
+            {showItems.map((item) => (
+              <div
+                key={item.key}
+                className={`ne-doc${item.key === `look-${lookId}` ? " on" : ""}`}
+                title={item.title}
+                onPointerDown={(e) => onItemDown(e, item)}
+              >
+                {item.thumb && <EffectThumbnail effect={item.thumb.effect} params={item.thumb.params ?? {}} />}
+                <span>{item.label}</span>
+              </div>
+            ))}
+            {showItems.length === 0 && <p className="ne-hint">No looks yet: make one with ⚡ Quick.</p>}
+          </div>
+          <div className="ne-docs-head">
+            <span className="ne-section-title">Sequences</span>
+            <button className="ne-chip" onClick={newShow} title="A new sequence: a timeline of looks">
+              ＋
+            </button>
+          </div>
+          <div className="ne-doc-list">
+            {sequences.map((s, i) => (
+              <button
+                key={i}
+                className={`ne-doc ne-doc-seq${!lookId && i === openIndex ? " on" : ""}${running === s.name ? " live" : ""}`}
+                onClick={() => openShow(i)}
+                title={running === s.name ? "Playing" : "Click to edit"}
+              >
+                <span className="ne-doc-icon">{running === s.name ? "▶" : "≡"}</span>
+                <span>{s.name}</span>
+              </button>
+            ))}
+            {sequences.length === 0 && <p className="ne-hint">No sequences yet.</p>}
+          </div>
+        </aside>
+
         <aside className="ne-library">
           <div className="ne-section-title">Combine</div>
           <div className="ne-tiles small">{library.combine.map(libTile)}</div>
           <div className="ne-section-title">Modifiers</div>
           <div className="ne-tiles small">{library.modifiers.map(libTile)}</div>
-          <div className="ne-section-title">Presets</div>
+          <div className="ne-section-title">My presets</div>
           <div className="ne-tiles">{library.presets.map(libTile)}</div>
-          {library.presets.length === 0 && <p className="ne-hint">Looks you save show up here.</p>}
+          {library.presets.length === 0 && <p className="ne-hint">Looks you keep for every show show up here.</p>}
           <input className="ne-input ne-search" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} placeholder="Search colours and shapes…" />
           {effectLists.colours.length > 0 && (
             <>
@@ -1799,8 +2166,26 @@ export default function NodeEditor() {
         </aside>
 
         <section className="ne-stage">
+          {graph && lookId ? (
+            <div className="ne-output-dock" data-output="1">
+              <span className="ne-section-title">Output</span>
+              {graph.output && node(graph.output) ? (
+                <>
+                  {lookCheck && <EffectThumbnail effect={lookCheck.effect.effect} params={lookCheck.effect.params} />}
+                  <button className="ne-btn" onClick={() => setSelection({ kind: "node", id: graph.output! })}>
+                    {displayName(node(graph.output)!)}
+                  </button>
+                  <span className="ne-hint">is the look. Drag another node's output here to change it.</span>
+                </>
+              ) : (
+                <span className="ne-hint">Drag a look node's output here: that node is the look.</span>
+              )}
+            </div>
+          ) : null}
           {graph ? (
             <>
+              {!lookId && (
+              <>
               <div className="ne-timeline-dock" style={{ height: timelineHeight }}>
                 <Timeline
                   timeline={graph.timeline}
@@ -1815,6 +2200,8 @@ export default function NodeEditor() {
                 />
               </div>
               <div className="ne-splitter" onPointerDown={onSplitterDown} title="Drag to resize the timeline" />
+              </>
+              )}
               <div
                 ref={canvasRef}
                 className={`ne-canvas${pending ? ` connecting connecting-${pending.type} from-${pending.side}` : ""}${ghost ? " receiving" : ""}`}
@@ -1832,25 +2219,35 @@ export default function NodeEditor() {
                   {graph.nodes.map(renderNode)}
                 </div>
                 {graph.nodes.length === 0 && (
-                  <div className="ne-canvas-empty">Looks dropped on the timeline land here. Combine them, and add modifiers.</div>
+                  <div className="ne-canvas-empty">
+                    {lookId
+                      ? "Drag a shape and a colour here, and plug the colour into the shape's Colour."
+                      : "Looks dropped on the timeline land here. Combine them, and add modifiers."}
+                  </div>
                 )}
-                {converted && <div className="ne-banner">Laid out from the Shows tab. Your first change here saves it as a node show.</div>}
+                {converted && <div className="ne-banner">Laid out from its steps. Your first change saves it with nodes.</div>}
                 {notice && <div className="ne-toast">{notice}</div>}
               </div>
             </>
           ) : (
             <div className="ne-empty">
-              <p>No show open.</p>
-              <button className="ne-btn ne-play" onClick={newShow}>
-                ＋ New node show
-              </button>
+              <p>Open a look or a sequence on the left, or start one.</p>
+              <div className="ne-row">
+                <button className="ne-btn ne-play" onClick={() => setQuick({ shape: "", colour: "" })}>
+                  ⚡ Quick look
+                </button>
+                <button className="ne-btn" onClick={newLook}>
+                  ＋ Look
+                </button>
+                <button className="ne-btn" onClick={newShow}>
+                  ＋ Sequence
+                </button>
+              </div>
             </div>
           )}
           <footer className="ne-status">
-            <span className={compiled && compiled.problems.length > 0 ? "warn" : "ok"}>
-              {compiled ? (compiled.problems.length === 0 ? "● Ready" : `▲ ${compiled.problems[0].message}`) : ""}
-            </span>
-            <span>{graph ? `${graph.timeline.clips.length} clips` : ""}</span>
+            <span className={problems.length > 0 ? "warn" : "ok"}>{graph ? (problems.length === 0 ? "● Ready" : `▲ ${problems[0].message}`) : ""}</span>
+            <span>{graph && !lookId ? `${graph.timeline.clips.length} clips` : ""}</span>
             <span>{graph ? `${graph.nodes.length} nodes` : ""}</span>
             <span>{saving === "saving" ? "Saving…" : "Saved"}</span>
             <span className="ne-zoom" onClick={fit} title="Fit the view (F)">
@@ -1859,8 +2256,13 @@ export default function NodeEditor() {
           </footer>
         </section>
 
-        <aside className="ne-inspector">{renderInspector()}</aside>
+        <aside className="ne-inspector">
+          {engine && <MiniRig engine={engine} />}
+          {renderInspector()}
+        </aside>
       </div>
+
+      {quick && renderQuickLook()}
 
       {renderMenu()}
       {dragHint &&

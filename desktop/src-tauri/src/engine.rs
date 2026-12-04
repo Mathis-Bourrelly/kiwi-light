@@ -307,8 +307,12 @@ impl EngineState {
     /// Hands the timeline every look a cue or sequence may link to, and the
     /// sequences cues play. After anything in the library changes.
     fn sync_library(&mut self) {
-        let looks = self.presets.iter().chain(&self.my_presets).map(|p| (p.id.clone(), p.effect.clone()));
-        self.timeline.set_library(looks.collect::<Vec<_>>(), self.sequences.clone());
+        self.timeline.set_library(self.looks(), self.sequences.clone());
+    }
+
+    /// Every look a link may point at, by id.
+    pub fn looks(&self) -> std::collections::HashMap<String, lighting_engine::EffectSpec> {
+        self.presets.iter().chain(&self.my_presets).map(|p| (p.id.clone(), p.effect.clone())).collect()
     }
 
     fn persist_my_presets(&self) {
@@ -494,6 +498,36 @@ impl EngineState {
         bundle.cues = cues.iter().filter_map(|i| self.timeline.cues().get(*i).cloned()).collect();
         bundle.presets = presets.iter().filter_map(|i| self.presets.get(*i).cloned()).collect();
         bundle.sequences = sequences.iter().filter_map(|i| self.sequences.get(*i).cloned()).collect();
+
+        // The looks what is packed links to go with it, or it would play
+        // dark in the show it lands in. Looks link to looks, so until none
+        // is missing.
+        let mut wanted: Vec<String> = Vec::new();
+        let note = |cue: &Cue, wanted: &mut Vec<String>| {
+            wanted.extend(cue.look.iter().cloned());
+            wanted.extend(lighting_engine::linked_ids(&cue.effect));
+        };
+        bundle.cues.iter().for_each(|cue| note(cue, &mut wanted));
+        bundle.sequences.iter().flat_map(|s| &s.steps).for_each(|step| note(&step.cue, &mut wanted));
+        // A cue playing a sequence takes the sequence too.
+        for cue in &bundle.cues {
+            if let Some(name) = &cue.sequence {
+                let packed = bundle.sequences.iter().any(|s| s.name.eq_ignore_ascii_case(name));
+                if let (false, Some(sequence)) = (packed, self.sequences.iter().find(|s| s.name.eq_ignore_ascii_case(name))) {
+                    sequence.steps.iter().for_each(|step| note(&step.cue, &mut wanted));
+                    bundle.sequences.push(sequence.clone());
+                }
+            }
+        }
+        while let Some(id) = wanted.pop() {
+            if bundle.presets.iter().any(|p| p.id == id) {
+                continue;
+            }
+            if let Some(look) = self.presets.iter().chain(&self.my_presets).find(|p| p.id == id) {
+                wanted.extend(lighting_engine::linked_ids(&look.effect));
+                bundle.presets.push(look.clone());
+            }
+        }
         bundle
     }
 
@@ -506,18 +540,32 @@ impl EngineState {
 
         // An imported look whose id is already used by a different look here
         // gets a new one, and the bundle's links follow it.
+        // An imported look whose id is already taken here comes in as a copy
+        // with an id of its own, and what the bundle links to it follows.
         let mut bundle = bundle;
-        for preset in &mut bundle.presets {
-            let clash = self.presets.iter().chain(&self.my_presets).any(|p| p.id == preset.id);
-            if clash {
-                let old = std::mem::replace(&mut preset.id, new_id());
-                let relink = |cue: &mut Cue| {
-                    if cue.look.as_deref() == Some(old.as_str()) {
-                        cue.look = Some(preset.id.clone());
-                    }
-                };
-                bundle.cues.iter_mut().for_each(relink);
-                bundle.sequences.iter_mut().flat_map(|s| s.steps.iter_mut()).for_each(|step| relink(&mut step.cue));
+        let clashes: Vec<usize> =
+            (0..bundle.presets.len()).filter(|i| self.presets.iter().chain(&self.my_presets).any(|p| p.id == bundle.presets[*i].id)).collect();
+        for index in clashes {
+            let old = std::mem::replace(&mut bundle.presets[index].id, new_id());
+            let new = bundle.presets[index].id.clone();
+            let relink_cue = |cue: &mut Cue| {
+                if cue.look.as_deref() == Some(old.as_str()) {
+                    cue.look = Some(new.clone());
+                }
+                lighting_engine::relink_spec(&mut cue.effect, &old, &new);
+            };
+            bundle.cues.iter_mut().for_each(relink_cue);
+            bundle.sequences.iter_mut().flat_map(|s| s.steps.iter_mut()).for_each(|step| relink_cue(&mut step.cue));
+            for sequence in &mut bundle.sequences {
+                if let Some(graph) = &mut sequence.graph {
+                    lighting_engine::relink(graph, &old, &new);
+                }
+            }
+            for preset in &mut bundle.presets {
+                lighting_engine::relink_spec(&mut preset.effect, &old, &new);
+                if let Some(graph) = &mut preset.graph {
+                    lighting_engine::relink(graph, &old, &new);
+                }
             }
         }
 
@@ -1286,6 +1334,32 @@ mod tests {
         // Saved that way: the next load finds the cue, not a second one.
         let again = EngineState::from_path(path);
         assert_eq!(again.timeline.cues().iter().filter(|c| c.scene.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_sequence_handed_on_takes_the_looks_it_links_to_and_they_relink_on_a_clash() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut here = EngineState::from_path(dir.path().join("a.lighting"));
+        here.add_preset(look("Red", (255, 0, 0)));
+        let id = here.presets.last().unwrap().id.clone();
+        let mut step = Step::new(Cue::new("s", EffectSpec::new("look", json!({ "id": id })), Transition::Cut), Some(2.0));
+        step.cue.name = "Red".into();
+        here.add_sequence(Sequence::new("Linked", vec![step], Ending::Loop));
+        let bundle = here.bundle_of("x", &[], &[], &[here.sequences.len() - 1]);
+        assert_eq!(bundle.presets.len(), 1, "the linked look goes with it");
+        assert_eq!(bundle.presets[0].id, id);
+
+        // Elsewhere a different look already has that id: the imported one
+        // gets a new id, and the sequence follows it.
+        let mut there = EngineState::from_path(dir.path().join("b.lighting"));
+        let mut other = look("Blue", (0, 0, 255));
+        other.id = id.clone();
+        there.presets.push(other);
+        there.import_bundle(bundle);
+        let red = there.presets.iter().find(|p| p.name.starts_with("Red")).unwrap();
+        assert_ne!(red.id, id);
+        let imported = there.sequences.iter().find(|s| s.name.starts_with("Linked")).unwrap();
+        assert_eq!(imported.steps[0].cue.effect.params["id"], json!(red.id));
     }
 
     #[test]

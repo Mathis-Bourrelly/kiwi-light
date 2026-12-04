@@ -58,9 +58,77 @@ fn follow(value: &Value, looks: &HashMap<String, EffectSpec>, depth: usize) -> V
     }
 }
 
+/// The ids of every look a spec links to, however deep.
+pub fn linked_ids(spec: &EffectSpec) -> Vec<String> {
+    fn walk(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if map.get("effect").and_then(Value::as_str) == Some("look") {
+                    if let Some(id) = map.get("params").and_then(|p| p.get("id")).and_then(Value::as_str) {
+                        if !out.iter().any(|known| known == id) {
+                            out.push(id.to_string());
+                        }
+                    }
+                }
+                map.values().for_each(|v| walk(v, out));
+            }
+            Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(&serde_json::json!({ "effect": spec.effect, "params": spec.params }), &mut out);
+    out
+}
+
+/// Points every link to the look `old` at `new` instead: in an effect, a
+/// link is `{ "effect": "look", "params": { "id" } }`; in a node graph, a
+/// node `{ "kind": "link", "id" }`.
+pub fn relink(value: &mut Value, old: &str, new: &str) {
+    match value {
+        Value::Object(map) => {
+            if map.get("effect").and_then(Value::as_str) == Some("look") {
+                if let Some(id) = map.get_mut("params").and_then(|p| p.get_mut("id")) {
+                    if id.as_str() == Some(old) {
+                        *id = Value::String(new.to_string());
+                    }
+                }
+            }
+            if map.get("kind").and_then(Value::as_str) == Some("link") && map.get("id").and_then(Value::as_str) == Some(old) {
+                map.insert("id".into(), Value::String(new.to_string()));
+            }
+            map.values_mut().for_each(|v| relink(v, old, new));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| relink(v, old, new)),
+        _ => {}
+    }
+}
+
+/// The same, in an effect spec.
+pub fn relink_spec(spec: &mut EffectSpec, old: &str, new: &str) {
+    let mut value = json!({ "effect": spec.effect, "params": spec.params });
+    relink(&mut value, old, new);
+    spec.params = value["params"].take();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_are_found_and_moved_however_deep() {
+        let mut spec = EffectSpec::new(
+            "layers",
+            json!({ "layers": [{ "effect": "look", "params": { "id": "a" } }, { "effect": "paint", "params": {
+                "shape": { "effect": "look", "params": { "id": "b" } }, "color": { "effect": "solid", "params": {} } } }] }),
+        );
+        assert_eq!(linked_ids(&spec), vec!["a".to_string(), "b".to_string()]);
+        relink_spec(&mut spec, "b", "c");
+        assert_eq!(linked_ids(&spec), vec!["a".to_string(), "c".to_string()]);
+        let mut graph = json!({ "nodes": [{ "id": "n1", "data": { "kind": "link", "id": "a", "name": "A" } }] });
+        relink(&mut graph, "a", "z");
+        assert_eq!(graph["nodes"][0]["data"]["id"], json!("z"));
+    }
 
     fn link(id: &str) -> Value {
         json!({ "effect": "look", "params": { "id": id } })

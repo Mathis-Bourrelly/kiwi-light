@@ -19,7 +19,7 @@ mod trigger;
 pub use bundle::{read_bundle, unique_name, write_bundle, Bundle, BUNDLE_KIND, BUNDLE_VERSION};
 pub use cue::{Cue, Transition};
 pub use effect_spec::{build_effect, EffectSpec, EFFECT_NAMES};
-pub use library::resolve;
+pub use library::{linked_ids, relink, relink_spec, resolve};
 pub use preset::{new_id, Preset};
 pub use settle::{settle_all, settle_sequence, settle_spec};
 pub use sequence::{Ending, Sequence, Step};

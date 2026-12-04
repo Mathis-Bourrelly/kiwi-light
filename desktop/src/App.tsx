@@ -77,7 +77,7 @@ function App() {
       {page === "play" && <PlayPage engine={engine} keymap={keymap} shortcutEnabled={shortcutEnabled} />}
       {page === "create" && (
         <div className="page-create">
-          <NodeEditor />
+          <NodeEditor engine={engine} />
         </div>
       )}
       {page === "setup" && <SetupPage engine={engine} keymap={keymap} shortcutEnabled={shortcutEnabled} />}

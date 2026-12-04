@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Simulator3D from "./Simulator3D";
 import Rig2D from "./Rig2D";
@@ -205,6 +205,40 @@ export default function RigView({ engine, keymap, shortcutEnabled, editable }: P
           />
         )}
       </div>
+    </div>
+  );
+}
+
+/// A small live picture of the rig, a column per bar from left to right:
+/// enough to see what the bars do while building a look.
+export function MiniRig({ engine }: { engine: Engine }) {
+  const frame = useFrame();
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const { patch, barLayout } = engine;
+  const pixels = patch?.pixels_per_bar ?? 0;
+  const order = barLayout.map((_, i) => i).sort((a, b) => barLayout[a].x - barLayout[b].x || barLayout[a].z - barLayout[b].z);
+
+  useEffect(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (!ctx || pixels === 0) return;
+    const image = ctx.createImageData(order.length, pixels);
+    order.forEach((bar, column) => {
+      for (let i = 0; i < pixels; i++) {
+        const p = frame[bar * pixels + i];
+        const at = ((pixels - 1 - i) * order.length + column) * 4;
+        image.data[at] = p ? Math.min(255, p.r + p.w) : 0;
+        image.data[at + 1] = p ? Math.min(255, p.g + p.w) : 0;
+        image.data[at + 2] = p ? Math.min(255, p.b + p.w) : 0;
+        image.data[at + 3] = 255;
+      }
+    });
+    ctx.putImageData(image, 0, 0);
+  });
+
+  if (pixels === 0 || order.length === 0) return null;
+  return (
+    <div className="mini-rig" title="The rig, live">
+      <canvas ref={canvas} width={order.length} height={pixels} />
     </div>
   );
 }

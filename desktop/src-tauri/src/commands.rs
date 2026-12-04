@@ -1,6 +1,7 @@
 use lighting_core::Pixel;
 use lighting_engine::{
-    render_thumbnail, Cue, EffectSpec, Preset, SceneBinding, Sequence, Transition, THUMBNAIL_COLUMNS, THUMBNAIL_ROWS,
+    render_thumbnail, resolve, Cue, EffectSpec, Preset, SceneBinding, Sequence, Transition, THUMBNAIL_COLUMNS,
+    THUMBNAIL_ROWS,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -175,6 +176,50 @@ pub fn update_preset(state: State<SharedEngine>, index: usize, name: String, eff
         engine.keep_preset(preset);
     }
     updated
+}
+
+/// Saves a look of the library — its compiled effect and the nodes it was
+/// built with — under its id, or as a new look when the id is unknown or
+/// empty. Returns its id. Cues and sequences linked to it follow.
+#[tauri::command]
+pub fn save_look(state: State<SharedEngine>, id: String, name: String, effect: EffectSpec, graph: Option<Value>) -> String {
+    let mut engine = state.lock().unwrap();
+    match engine.presets.iter().position(|p| !id.is_empty() && p.id == id) {
+        Some(index) => {
+            let preset = Preset { id: id.clone(), name, effect, graph };
+            engine.update_preset(index, preset);
+            id
+        }
+        None => {
+            let mut preset = Preset::new(name, effect);
+            if !id.is_empty() {
+                preset.id = id;
+            }
+            preset.graph = graph;
+            let id = preset.id.clone();
+            engine.add_preset(preset);
+            id
+        }
+    }
+}
+
+#[tauri::command]
+pub fn remove_look(state: State<SharedEngine>, id: String) -> bool {
+    let mut engine = state.lock().unwrap();
+    let Some(index) = engine.presets.iter().position(|p| p.id == id) else { return false };
+    engine.remove_preset(index)
+}
+
+/// A copy of a look, unlinked from it: its own id, its own nodes.
+#[tauri::command]
+pub fn duplicate_look(state: State<SharedEngine>, id: String) -> Option<String> {
+    let mut engine = state.lock().unwrap();
+    let original = engine.presets.iter().find(|p| p.id == id).cloned()?;
+    let mut copy = Preset::new(format!("{} copy", original.name), original.effect);
+    copy.graph = original.graph;
+    let id = copy.id.clone();
+    engine.add_preset(copy);
+    Some(id)
 }
 
 #[tauri::command]
@@ -490,12 +535,19 @@ fn base64(bytes: &[u8]) -> String {
 /// wall at once, and done in one pass off the live timeline so browsing the
 /// panel never touches what the rig is playing.
 #[tauri::command]
-pub fn render_effect_thumbnails(specs: Vec<EffectSpec>) -> ThumbnailStrip {
+pub fn render_effect_thumbnails(state: State<SharedEngine>, specs: Vec<EffectSpec>) -> ThumbnailStrip {
+    // A link shows the look it points at.
+    let looks = state.lock().unwrap().looks();
+    thumbnails(&looks, specs)
+}
+
+fn thumbnails(looks: &std::collections::HashMap<String, EffectSpec>, specs: Vec<EffectSpec>) -> ThumbnailStrip {
     let data = specs
         .iter()
         .map(|spec| {
+            let spec = resolve(spec, looks);
             let frames =
-                render_thumbnail(spec, THUMBNAIL_COLUMNS, THUMBNAIL_ROWS, THUMBNAIL_FRAMES, THUMBNAIL_SECONDS, THUMBNAIL_SEED);
+                render_thumbnail(&spec, THUMBNAIL_COLUMNS, THUMBNAIL_ROWS, THUMBNAIL_FRAMES, THUMBNAIL_SECONDS, THUMBNAIL_SEED);
             let mut bytes = Vec::with_capacity(frames.len() * THUMBNAIL_COLUMNS * THUMBNAIL_ROWS * 3);
             for frame in &frames {
                 for pixel in frame.iter() {
@@ -600,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_thumbnail_carries_one_rgb_triplet_per_pixel_per_frame() {
-        let strip = render_effect_thumbnails(vec![EffectSpec::new("solid", Value::Null)]);
+        let strip = thumbnails(&Default::default(), vec![EffectSpec::new("solid", Value::Null)]);
         let bytes = strip.data[0].trim_end_matches('=').len() * 3 / 4;
         assert_eq!(bytes, strip.frames * strip.columns * strip.rows * 3);
     }
@@ -608,7 +660,7 @@ mod tests {
     #[test]
     fn the_white_channel_lifts_the_color_channels() {
         let white = json!({ "color": { "r": 0, "g": 0, "b": 0, "w": 200 }, "intensity": 1.0 });
-        let strip = render_effect_thumbnails(vec![EffectSpec::new("solid", white)]);
+        let strip = thumbnails(&Default::default(), vec![EffectSpec::new("solid", white)]);
         assert!(strip.data[0].starts_with(&base64(&[200, 200, 200])[..4]));
     }
 
@@ -688,7 +740,7 @@ mod tests {
     #[test]
     fn every_listed_effect_renders_a_thumbnail() {
         let specs = effect_names().iter().map(|name| EffectSpec::new(*name, Value::Null)).collect();
-        let strip = render_effect_thumbnails(specs);
+        let strip = thumbnails(&Default::default(), specs);
         assert_eq!(strip.data.len(), effect_names().len());
         assert!(strip.data.iter().all(|d| !d.is_empty()));
     }

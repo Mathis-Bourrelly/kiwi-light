@@ -42,6 +42,8 @@ export type Sequence = { name: string; steps: Step[]; ending: Ending; graph?: un
 export type NodeData =
   | { kind: "effect"; name: string; effect: string; params: Record<string, unknown> }
   | { kind: "mix"; blend: Blend; opacity: number }
+  /// A look of the library, linked: it plays whatever that look is now.
+  | { kind: "link"; id: string; name: string }
   | { kind: "alternate"; valueType: ValueType; values: ModValue[]; every: number }
   | { kind: "random"; valueType: ValueType; min: number; max: number; every: number }
   | { kind: "wave"; min: number; max: number; every: number; shape: WaveShape };
@@ -96,8 +98,14 @@ export interface Graph {
   nodes: GNode[];
   wires: Wire[];
   view: View;
+  /// A sequence's clips. A look's graph keeps an empty one.
   timeline: Timeline;
+  /// In a look's graph, the node that is the look.
+  output?: string | null;
 }
+
+/// A look of the library: what the engine plays, and the nodes it was made of.
+export type Look = { id: string; name: string; effect: EffectSpec; graph?: unknown };
 
 export interface PortDef {
   id: string;
@@ -143,7 +151,7 @@ export function isModifier(kind: NodeKind) {
 }
 
 export function isLook(kind: NodeKind) {
-  return kind === "effect" || kind === "mix";
+  return kind === "effect" || kind === "mix" || kind === "link";
 }
 
 /// Colours made of two colours, either of which can be a whole look
@@ -298,6 +306,8 @@ export function defaultData(kind: NodeKind): NodeData {
       return { kind, min: 0, max: 1, every: 4, shape: "sine" };
     case "effect":
       return { kind, name: "Solid", effect: "solid", params: {} };
+    case "link":
+      return { kind, id: "", name: "Look" };
   }
 }
 
@@ -307,6 +317,51 @@ export function emptyTimeline(): Timeline {
 
 export function emptyGraph(): Graph {
   return { version: 3, nodes: [], wires: [], view: { x: 60, y: 40, zoom: 1 }, timeline: emptyTimeline() };
+}
+
+/// The look a look's graph makes: its output node's picture, dark until it
+/// has one.
+export function compileLook(graph: Graph): { effect: EffectSpec; problems: Problem[] } {
+  const problems: Problem[] = [];
+  const output = graph.output && graph.nodes.some((n) => n.id === graph.output) ? graph.output : null;
+  if (!output) problems.push({ message: "Pick the look's output: drag a look node's output onto the Output bar" });
+  const effect = output ? lookSpec(graph, output, problems) : DARK;
+  for (const node of graph.nodes) {
+    if (isModifier(node.data.kind) && !graph.wires.some((w) => w.from === node.id)) {
+      problems.push({ node: node.id, message: `${displayName(node)} drives nothing: wire it into a parameter` });
+    }
+  }
+  return { effect, problems };
+}
+
+/// A look's graph as it opens in the editor: its own nodes when it was made
+/// with them, else the nodes its effect is made of.
+export function graphOfLook(look: Look): Graph {
+  if (look.graph) {
+    const graph = migrate(structuredClone(look.graph));
+    if (graph.output !== undefined) return graph;
+  }
+  const graph = emptyGraph();
+  const built = nodesFromSpec(look.effect, look.name, 60, 60);
+  return { ...graph, nodes: built.nodes, wires: built.wires, output: built.root };
+}
+
+/// Copies a look's nodes into another graph, new ids, laid out from (x, y):
+/// what a link becomes when it is detached.
+export function copyOfLook(look: Look, x: number, y: number): { nodes: GNode[]; wires: Wire[]; root: string } | null {
+  const source = graphOfLook(look);
+  if (!source.output) return null;
+  const ids = new Map(source.nodes.map((n) => [n.id, newId()]));
+  const xs = source.nodes.map((n) => n.x);
+  const ys = source.nodes.map((n) => n.y);
+  const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
+  return {
+    nodes: source.nodes.map((n) => ({ ...structuredClone(n), id: ids.get(n.id)!, x: n.x - minX + x, y: n.y - minY + y })),
+    wires: source.wires
+      .filter((w) => ids.has(w.from) && ids.has(w.to))
+      .map((w) => ({ ...w, id: newId(), from: ids.get(w.from)!, to: ids.get(w.to)! })),
+    root: ids.get(source.output)!,
+  };
 }
 
 /// Seconds a step lasted; one waiting for GO gets four.
@@ -556,6 +611,8 @@ export function displayName(node: GNode): string {
       return d.name || d.effect;
     case "mix":
       return "Mix";
+    case "link":
+      return d.name;
     case "alternate":
       return "Alternate";
     case "random":
@@ -642,6 +699,8 @@ export function lookSpec(graph: Graph, nodeId: string, problems: Problem[] = [],
       const paint = inputOf(graph, nodeId, "color");
       return paint ? { effect: "paint", params: { shape, color: lookSpec(graph, paint.id, problems, inner) } } : shape;
     }
+    case "link":
+      return { effect: "look", params: { id: d.id } };
     case "mix": {
       const bindings: Binding[] = [];
       const layers = stack(graph, nodeId, problems, inner, bindings);
