@@ -186,6 +186,13 @@ impl Effect for Modulated {
         self.current(ctx).render_lit(ctx, light, frame);
     }
 
+    fn lays_by_brightness(&self) -> bool {
+        match &self.inner {
+            Some(inner) => inner.lays_by_brightness(),
+            None => self.look.effect == "gradient" && self.look.params.get("ramp").and_then(Value::as_str) == Some("brightness"),
+        }
+    }
+
     fn reset(&mut self) {
         self.inner = None;
     }

@@ -21,6 +21,13 @@ pub trait Effect {
         self.render(ctx, frame);
     }
 
+    /// Whether this colour picks itself from the light of the shape it paints
+    /// (a gradient laid by brightness): the shape's light is then already in
+    /// the colour, and painting should not dim by it a second time.
+    fn lays_by_brightness(&self) -> bool {
+        false
+    }
+
     /// Clears any internal state so the effect can be replayed deterministically.
     fn reset(&mut self) {}
 

@@ -172,6 +172,10 @@ impl Effect for Gradient {
         self.draw(ctx, Some(light), frame);
     }
 
+    fn lays_by_brightness(&self) -> bool {
+        self.ramp == Ramp::Brightness
+    }
+
     fn parameters(&self) -> serde_json::Value {
         json!({
             "type": "gradient",

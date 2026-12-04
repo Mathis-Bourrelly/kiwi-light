@@ -26,6 +26,17 @@ fn level(pixel: &Pixel) -> u32 {
     pixel.r.max(pixel.g).max(pixel.b).max(pixel.w) as u32
 }
 
+/// Where a colour laid by brightness reaches full strength: 60% of the
+/// shape's light. That colour has already turned the light into colour, dim
+/// red to bright yellow; dimming it by the same light again would square the
+/// fall-off and leave the body of a flame dull. So the light only fades it
+/// out at the dim end — the curve fire had with its own ember, flame and tip.
+const FULL_FROM: u32 = 153;
+
+fn lit_level(level: u32) -> u32 {
+    (level * 255 / FULL_FROM).min(255)
+}
+
 fn scaled(pixel: &Pixel, level: u32) -> Pixel {
     let at = |channel: u8| ((channel as u32 * level + 127) / 255) as u8;
     Pixel::new(at(pixel.r), at(pixel.g), at(pixel.b), at(pixel.w))
@@ -48,9 +59,11 @@ impl Effect for Paint {
         self.shape.render(ctx, &mut self.mask);
         // A colour laid by brightness reads the shape's light to pick its own.
         self.color.render_lit(ctx, &self.mask, &mut self.fill);
+        let by_brightness = self.color.lays_by_brightness();
         for i in 0..n {
             let (Some(mask), Some(fill)) = (self.mask.get(i), self.fill.get(i)) else { continue };
-            let _ = frame.set(i, scaled(fill, level(mask)));
+            let light = if by_brightness { lit_level(level(mask)) } else { level(mask) };
+            let _ = frame.set(i, scaled(fill, light));
         }
     }
 
@@ -102,6 +115,33 @@ mod tests {
             }),
         );
         assert!(render(&spec, 8).iter().all(|p| *p == Pixel::BLACK));
+    }
+
+    #[test]
+    fn a_colour_by_brightness_is_not_dimmed_twice() {
+        // A grey at 160 picks a colour 63% of the way to yellow and keeps it
+        // at full strength: the old fire's flame, not a dim orange.
+        let spec = EffectSpec::new(
+            "paint",
+            json!({
+                "shape": { "effect": "solid", "params": { "color": { "r": 160, "g": 160, "b": 160, "w": 0 } } },
+                "color": { "effect": "gradient", "params": { "ramp": "brightness", "start": { "r": 255, "g": 0, "b": 0, "w": 0 }, "end": { "r": 255, "g": 200, "b": 0, "w": 0 } } }
+            }),
+        );
+        let flame = *render(&spec, 3).get(1).unwrap();
+        assert_eq!(flame.r, 255);
+        assert!((120..=130).contains(&flame.g), "{flame:?}");
+
+        // Dim embers still fade towards black.
+        let embers = EffectSpec::new(
+            "paint",
+            json!({
+                "shape": { "effect": "solid", "params": { "color": { "r": 50, "g": 50, "b": 50, "w": 0 } } },
+                "color": { "effect": "gradient", "params": { "ramp": "brightness", "start": { "r": 255, "g": 0, "b": 0, "w": 0 }, "end": { "r": 255, "g": 200, "b": 0, "w": 0 } } }
+            }),
+        );
+        let ember = *render(&embers, 3).get(1).unwrap();
+        assert!((75..=90).contains(&ember.r), "{ember:?}");
     }
 
     #[test]
