@@ -1,5 +1,5 @@
 //! Looks built the way the node editor builds them — shapes painted with
-//! colours, mixes, cut-outs, beats — rendered end to end. Each one is a look
+//! colours, mixes, cut-outs, moving colours — rendered end to end. Each one is a look
 //! someone would actually want on the bars, and each checks that the pieces
 //! still fit together.
 
@@ -18,18 +18,18 @@ fn grid() -> Vec<GridCell> {
     Rig::uniform(BARS as u32, PIXELS).logical_grid()
 }
 
-fn render_at(spec: &Value, time_seconds: f64, beat: f64) -> Frame {
+fn render_at(spec: &Value, time_seconds: f64) -> Frame {
     let spec: EffectSpec = serde_json::from_value(spec.clone()).unwrap();
     let mut effect = build_effect(&spec, &grid());
     let mut frame = Frame::black(BARS * PIXELS);
-    let ctx = RenderContext { total_pixels: BARS * PIXELS, time_seconds, frame_index: 0, seed: 0, beat };
+    let ctx = RenderContext { total_pixels: BARS * PIXELS, time_seconds, frame_index: 0, seed: 0 };
     effect.prepare(&ctx);
     effect.render(&ctx, &mut frame);
     frame
 }
 
 fn render(spec: &Value) -> Frame {
-    render_at(spec, 0.7, 0.0)
+    render_at(spec, 0.7)
 }
 
 fn level(p: &Pixel) -> u8 {
@@ -61,7 +61,7 @@ fn every_shape_draws_in_white_light_until_it_is_painted() {
             continue;
         }
         for time in [0.4, 1.3, 2.9] {
-            let frame = render_at(&json!({ "effect": name, "params": {} }), time, 0.0);
+            let frame = render_at(&json!({ "effect": name, "params": {} }), time);
             for p in frame.iter() {
                 assert!(p.r == p.g && p.g == p.b, "{name} drew {p:?} at {time}s: a shape's default light is white");
             }
@@ -132,19 +132,20 @@ fn a_beam_cut_out_of_a_rainbow_leaves_a_dark_band_sweeping_through_it() {
 }
 
 #[test]
-fn a_rainbow_bounce_on_the_beat_lands_on_each_side_in_turn() {
-    let look = painted(json!({ "effect": "bounce", "params": { "sync": 1.0, "ease": 0.6 } }), json!({ "effect": "rainbow", "params": {} }));
-    let brightest_bar = |beat: f64| {
-        let frame = render_at(&look, 0.0, beat);
+fn a_rainbow_bounce_lands_on_each_side_in_turn() {
+    // A round trip a second: half a second to cross the rig.
+    let look = painted(json!({ "effect": "bounce", "params": { "speed": 1.0, "ease": 0.6 } }), json!({ "effect": "rainbow", "params": {} }));
+    let brightest_bar = |time: f64| {
+        let frame = render_at(&look, time);
         let mut totals = [0u32; BARS];
         for (i, p) in frame.iter().enumerate() {
             totals[i / PIXELS] += level(p) as u32;
         }
         (0..BARS).max_by_key(|b| totals[*b]).unwrap()
     };
-    let (first, second, third) = (brightest_bar(0.0), brightest_bar(1.0), brightest_bar(2.0));
-    assert!(first.abs_diff(second) >= BARS - 2, "one beat later it is across the rig: bar {first} then {second}");
-    assert_eq!(first, third, "two beats later it is back");
+    let (first, second, third) = (brightest_bar(0.0), brightest_bar(0.5), brightest_bar(1.0));
+    assert!(first.abs_diff(second) >= BARS - 2, "half a second later it is across the rig: bar {first} then {second}");
+    assert_eq!(first, third, "a second later it is back");
 }
 
 #[test]

@@ -177,66 +177,6 @@
   color: var(--ne-danger);
 }
 
-/* ---------- tempo ---------- */
-
-.tempo-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tempo-lights {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  cursor: pointer;
-}
-
-.tempo-light {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #5cc8ff;
-  box-shadow: 0 0 8px #5cc8ff;
-}
-
-.tempo-light.one {
-  background: #ff8a3d;
-  box-shadow: 0 0 8px #ff8a3d;
-}
-
-.tempo-bpm {
-  width: 58px;
-  padding: 3px 6px;
-  font-family: "Cascadia Mono", "Consolas", monospace;
-  font-size: 15px;
-  font-weight: 700;
-  text-align: right;
-}
-
-.tempo-unit {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--fg-faint, #6b6b6b);
-}
-
-.tempo-bar button {
-  padding: 4px 8px;
-  font-size: 11px;
-}
-
-.tempo-bar .tempo-tap {
-  padding: 4px 14px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-}
-
-.tempo-bar .tempo-tap:active {
-  background: #ff8a3d;
-  color: #111;
-}
-
 /* ---------- three columns ---------- */
 
 .ne-main {
@@ -455,7 +395,6 @@
 
 .ne-kind-effect { --ne-kind: #3ec1b5; }
 .ne-kind-mix { --ne-kind: #a77bff; }
-.ne-kind-beat { --ne-kind: #ff4f8b; }
 .ne-kind-start { --ne-kind: #46e07a; }
 .ne-kind-step { --ne-kind: #5c9dff; }
 .ne-kind-cue { --ne-kind: #ff6b57; }
@@ -874,7 +813,6 @@ body.ne-grabbing * {
 .ne-tile-cue { --ne-kind: #ff6b57; }
 .ne-tile-start { --ne-kind: #46e07a; }
 .ne-tile-mix { --ne-kind: #a77bff; }
-.ne-tile-beat { --ne-kind: #ff4f8b; }
 
 /* ---------- modifiers and value wires ---------- */
 

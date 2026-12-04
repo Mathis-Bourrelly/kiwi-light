@@ -204,7 +204,7 @@ mod tests {
     }
 
     fn render(effect: &mut Shape, time_seconds: f64) -> Frame {
-        let ctx = RenderContext { total_pixels: COLUMNS * ROWS, time_seconds, frame_index: 0, seed: 0, beat: 0.0 };
+        let ctx = RenderContext { total_pixels: COLUMNS * ROWS, time_seconds, frame_index: 0, seed: 0 };
         let mut frame = Frame::black(COLUMNS * ROWS);
         effect.render(&ctx, &mut frame);
         frame

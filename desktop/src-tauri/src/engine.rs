@@ -7,9 +7,8 @@ use std::time::{Duration, Instant};
 
 use lighting_core::{Calibration, ColorOrder, Frame, Patch, Pixel, PixelDirection, PixelFormat, Rig};
 use lighting_engine::{
-    default_presets, load_show, read_bundle, save_show, tournament_cues, unique_name, write_bundle, Bundle, Cue,
-    Preset,
-    SceneBinding, Sequence, Show, ShowError, Timeline,
+    default_presets, load_show, new_id, read_bundle, save_show, settle_spec, tournament_cues, unique_name,
+    write_bundle, Bundle, Cue, Preset, SceneBinding, Sequence, Show, ShowError, Timeline, Transition,
 };
 use lighting_osc::{decode_message, OscArg, OscMessage};
 use lighting_output::{frame_to_universes, preflight, ArtNetOutput, OutputBackend, SacnOutput};
@@ -167,7 +166,22 @@ fn same_preset(a: &Preset, b: &Preset) -> bool {
 /// built-in preset left as it came.
 fn load_my_presets(path: &std::path::Path, show_presets: &[Preset]) -> Vec<Preset> {
     if let Ok(text) = std::fs::read_to_string(path) {
-        return serde_json::from_str(&text).unwrap_or_default();
+        let mut kept: Vec<Preset> = serde_json::from_str(&text).unwrap_or_default();
+        // Kept before looks had ids or time was counted in seconds: brought
+        // up to date and written back once.
+        let mut changed = false;
+        for preset in &mut kept {
+            changed |= preset.ensure_id();
+            let before = serde_json::to_value(&preset.effect).ok();
+            settle_spec(&mut preset.effect);
+            changed |= serde_json::to_value(&preset.effect).ok() != before;
+        }
+        if changed {
+            if let Ok(text) = serde_json::to_string_pretty(&kept) {
+                let _ = std::fs::write(path, text);
+            }
+        }
+        return kept;
     }
     let built_in = default_presets();
     let mine: Vec<Preset> = show_presets
@@ -179,6 +193,34 @@ fn load_my_presets(path: &std::path::Path, show_presets: &[Preset]) -> Vec<Prese
         let _ = std::fs::write(path, text);
     }
     mine
+}
+
+/// Turns "when OBS shows this scene, play that sequence" into cues: a cue that
+/// already plays the sequence answers the scene, or a new cue does. True when
+/// there was anything to turn.
+fn absorb_bindings(cues: &mut Vec<Cue>, bindings: &mut Vec<SceneBinding>) -> bool {
+    if bindings.is_empty() {
+        return false;
+    }
+    for binding in bindings.drain(..) {
+        let scene = binding.scene.trim();
+        if cues.iter().any(|cue| cue.scene.as_deref().is_some_and(|s| s.trim().eq_ignore_ascii_case(scene))) {
+            continue;
+        }
+        let plays = |cue: &Cue| cue.sequence.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&binding.sequence));
+        match cues.iter_mut().find(|cue| plays(cue) && cue.scene.is_none()) {
+            Some(cue) => cue.scene = Some(scene.to_string()),
+            None => {
+                let taken: Vec<String> = cues.iter().map(|c| c.name.clone()).collect();
+                let dark = lighting_engine::EffectSpec::new("solid", serde_json::json!({ "intensity": 0.0 }));
+                let mut cue = Cue::new(unique_name(&taken, scene), dark, Transition::Cut);
+                cue.scene = Some(scene.to_string());
+                cue.sequence = Some(binding.sequence.clone());
+                cues.push(cue);
+            }
+        }
+    }
+    true
 }
 
 /// Lights one LED of one bar, or the whole bar, to check how the rig is
@@ -235,8 +277,10 @@ impl EngineState {
 
         let my_presets_path = my_presets_path(&path);
         let my_presets = load_my_presets(&my_presets_path, &show.presets);
+        let mut show = show;
+        absorb_bindings(&mut show.cues, &mut show.bindings);
         let timeline = Timeline::new(show.cues, show.rig.logical_grid(), SEED);
-        Self {
+        let mut engine = Self {
             patch: show.patch,
             rig: show.rig,
             timeline,
@@ -252,7 +296,19 @@ impl EngineState {
             my_presets,
             my_presets_path,
             output: None,
-        }
+        };
+        engine.sync_library();
+        // Writes back what loading brought up to date: ids for looks,
+        // seconds for beats, scene bindings as cues.
+        engine.persist_show();
+        engine
+    }
+
+    /// Hands the timeline every look a cue or sequence may link to, and the
+    /// sequences cues play. After anything in the library changes.
+    fn sync_library(&mut self) {
+        let looks = self.presets.iter().chain(&self.my_presets).map(|p| (p.id.clone(), p.effect.clone()));
+        self.timeline.set_library(looks.collect::<Vec<_>>(), self.sequences.clone());
     }
 
     fn persist_my_presets(&self) {
@@ -265,11 +321,21 @@ impl EngineState {
     /// replaced, so saving again after an edit updates the kept copy instead
     /// of piling up "Fire (2)", "Fire (3)".
     pub fn keep_preset(&mut self, preset: Preset) {
+        let mut preset = preset;
         match self.my_presets.iter_mut().find(|kept| kept.name == preset.name) {
-            Some(kept) => *kept = preset,
-            None => self.my_presets.push(preset),
+            Some(kept) => {
+                if preset.id.is_empty() {
+                    preset.id = kept.id.clone();
+                }
+                *kept = preset
+            }
+            None => {
+                preset.ensure_id();
+                self.my_presets.push(preset)
+            }
         }
         self.persist_my_presets();
+        self.sync_library();
     }
 
     /// Keeps one of the show's presets in My presets.
@@ -301,6 +367,7 @@ impl EngineState {
         }
         self.my_presets.remove(index);
         self.persist_my_presets();
+        self.sync_library();
         true
     }
 
@@ -437,6 +504,23 @@ impl EngineState {
     pub fn import_bundle(&mut self, bundle: Bundle) -> ImportReport {
         let mut report = ImportReport::default();
 
+        // An imported look whose id is already used by a different look here
+        // gets a new one, and the bundle's links follow it.
+        let mut bundle = bundle;
+        for preset in &mut bundle.presets {
+            let clash = self.presets.iter().chain(&self.my_presets).any(|p| p.id == preset.id);
+            if clash {
+                let old = std::mem::replace(&mut preset.id, new_id());
+                let relink = |cue: &mut Cue| {
+                    if cue.look.as_deref() == Some(old.as_str()) {
+                        cue.look = Some(preset.id.clone());
+                    }
+                };
+                bundle.cues.iter_mut().for_each(relink);
+                bundle.sequences.iter_mut().flat_map(|s| s.steps.iter_mut()).for_each(|step| relink(&mut step.cue));
+            }
+        }
+
         for mut cue in bundle.cues {
             let taken: Vec<String> = self.timeline.cues().iter().map(|c| c.name.clone()).collect();
             let name = unique_name(&taken, &cue.name);
@@ -470,6 +554,7 @@ impl EngineState {
             report.sequences += 1;
         }
 
+        self.sync_library();
         self.persist_show();
         report
     }
@@ -508,7 +593,8 @@ impl EngineState {
     /// show in rather than following the file that was opened. A venue's stick
     /// can be pulled out mid-show without the console losing where it saves.
     pub fn open_show(&mut self, path: &std::path::Path) -> Result<(), ShowError> {
-        let show = load_show(path)?;
+        let mut show = load_show(path)?;
+        absorb_bindings(&mut show.cues, &mut show.bindings);
 
         self.timeline = Timeline::new(show.cues, show.rig.logical_grid(), SEED);
         self.patch = show.patch;
@@ -516,18 +602,27 @@ impl EngineState {
         self.presets = show.presets;
         self.sequences = show.sequences;
         self.bindings = show.bindings;
+        self.sync_library();
         self.persist_show();
         Ok(())
     }
 
-    pub fn add_preset(&mut self, preset: Preset) {
+    pub fn add_preset(&mut self, mut preset: Preset) {
+        preset.ensure_id();
         self.presets.push(preset);
+        self.sync_library();
         self.persist_show();
     }
 
-    pub fn update_preset(&mut self, index: usize, preset: Preset) -> bool {
+    /// Changes a look; cues and sequences linked to it change with it.
+    pub fn update_preset(&mut self, index: usize, mut preset: Preset) -> bool {
         let Some(slot) = self.presets.get_mut(index) else { return false };
+        // An edit sent without the id keeps the one it had, links and all.
+        if preset.id.is_empty() {
+            preset.id = slot.id.clone();
+        }
         *slot = preset;
+        self.sync_library();
         self.persist_show();
         true
     }
@@ -537,18 +632,21 @@ impl EngineState {
             return false;
         }
         self.presets.remove(index);
+        self.sync_library();
         self.persist_show();
         true
     }
 
     pub fn add_sequence(&mut self, sequence: Sequence) {
         self.sequences.push(sequence);
+        self.sync_library();
         self.persist_show();
     }
 
     pub fn update_sequence(&mut self, index: usize, sequence: Sequence) -> bool {
         let Some(slot) = self.sequences.get_mut(index) else { return false };
         *slot = sequence;
+        self.sync_library();
         self.persist_show();
         true
     }
@@ -561,6 +659,7 @@ impl EngineState {
         // silently the next time that scene came up, so it goes with it.
         let removed = self.sequences.remove(index);
         self.bindings.retain(|binding| !binding.sequence.eq_ignore_ascii_case(&removed.name));
+        self.sync_library();
         self.persist_show();
         true
     }
@@ -570,12 +669,17 @@ impl EngineState {
         self.timeline.play_sequence(sequence)
     }
 
-    /// Starts the sequence a scene name points at.
+    /// Fires what an OBS scene points at.
     ///
-    /// A binding wins, then a sequence of the same name, then a cue of the same
-    /// name — so an OBS scene keeps working the way it did before sequences
-    /// existed, and needs no configuration at all when the names line up.
+    /// A cue that answers the scene wins — its scene, or its name — then a
+    /// binding, then a sequence of the same name: no configuration at all
+    /// when the names line up.
     pub fn trigger_scene(&mut self, scene: &str) -> bool {
+        let cue = self.timeline.cues().iter().position(|cue| cue.scene.is_some() && cue.answers_scene(scene));
+        if let Some(index) = cue {
+            self.timeline.go_to(index);
+            return true;
+        }
         let bound = self.bindings.iter().find(|binding| binding.matches(scene)).map(|binding| binding.sequence.clone());
         let target = bound.as_deref().unwrap_or(scene.trim());
 
@@ -1161,7 +1265,7 @@ mod tests {
     }
 
     #[test]
-    fn sequences_and_bindings_survive_a_reload() {
+    fn a_scene_binding_comes_back_as_a_cue_answering_the_scene() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("show.lighting");
         {
@@ -1170,10 +1274,43 @@ mod tests {
             state.set_bindings(vec![SceneBinding::new("Intro", "Opening")]);
         }
 
-        let reopened = EngineState::from_path(path);
+        let mut reopened = EngineState::from_path(path.clone());
         assert_eq!(reopened.sequences.len(), 1);
         assert_eq!(reopened.sequences[0].name, "Opening");
-        assert_eq!(reopened.bindings, vec![SceneBinding::new("Intro", "Opening")]);
+        assert!(reopened.bindings.is_empty());
+        let cue = reopened.timeline.cues().iter().find(|c| c.scene.as_deref() == Some("Intro")).unwrap().clone();
+        assert_eq!(cue.sequence.as_deref(), Some("Opening"));
+        assert!(reopened.trigger_scene("intro"));
+        assert_eq!(reopened.timeline.running_sequence_name(), Some("Opening"));
+
+        // Saved that way: the next load finds the cue, not a second one.
+        let again = EngineState::from_path(path);
+        assert_eq!(again.timeline.cues().iter().filter(|c| c.scene.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_cue_linked_to_a_look_follows_edits_to_the_look() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = EngineState::from_path(dir.path().join("show.lighting"));
+        state.add_preset(look("Red", (255, 0, 0)));
+        let id = state.presets.last().unwrap().id.clone();
+        assert!(!id.is_empty());
+        let mut cue = Cue::new("Linked", solid((0, 0, 0)), Transition::Cut);
+        cue.look = Some(id);
+        state.add_cue(cue);
+        let index = state.timeline.cues().len() - 1;
+        state.timeline.go_to(index);
+        assert_eq!(state.render_display_frame().get(0).unwrap().r, 255);
+
+        // Edited without its id, as the window sends it: the link holds.
+        let last = state.presets.len() - 1;
+        let mut blue = look("Red", (0, 0, 255));
+        blue.id = String::new();
+        state.update_preset(last, blue);
+        state.timeline.go_to(0);
+        state.timeline.go_to(index);
+        let lit = state.render_display_frame();
+        assert_eq!((lit.get(0).unwrap().r, lit.get(0).unwrap().b), (0, 255));
     }
 
     #[test]

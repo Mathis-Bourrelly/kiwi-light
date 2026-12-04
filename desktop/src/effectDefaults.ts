@@ -960,60 +960,14 @@ export const QUICK_COLORS: Array<{ name: string; r: number; g: number; b: number
 ];
 
 Object.assign(PARAM_LIBRARY, {
-  sync: {
-    label: "On the beat",
-    description: "Holds the motion to the tempo: each move takes this many beats and starts on a beat. 0 lets it run on its own speed.",
-    unit: "beats",
-    min: 0,
-    max: 16,
-    step: 0.25,
-  },
   ease: {
     label: "Ease",
-    description: "0 sweeps at an even pace. Turned up, the head slows into each end and pushes off again: on the beat, it bounces.",
+    description: "0 sweeps at an even pace. Turned up, the head slows into each end and pushes off again: it bounces.",
     min: 0,
     max: 1,
     step: 0.01,
   },
 });
-
-/// The settings that make an effect move on its own clock; held to the
-/// tempo, the music sets them instead.
-export const TEMPO_KEYS = ["speed", "rate", "frequency"];
-
-/// Whether an effect moves, and so can be held to the tempo.
-export function followsTempo(effect: string): boolean {
-  const defaults = DEFAULT_PARAMS[effect];
-  return !!defaults && TEMPO_KEYS.some((key) => key in defaults);
-}
-
-/// What one move of an effect is, to say what "every N beats" means for it.
-export function tempoMove(effect: string): string {
-  switch (effect) {
-    case "bounce":
-      return "From one side to the other";
-    case "strobe":
-      return "A flash";
-    case "center_out":
-      return "A burst";
-    case "comet":
-    case "wave":
-    case "chase":
-    case "bar_chase":
-    case "beam":
-    case "wipe":
-      return "One pass";
-    case "pulse":
-    case "alternate":
-      return "One swing";
-    case "fireworks":
-    case "tesla":
-    case "shockwave":
-      return "A new one";
-    default:
-      return "One cycle";
-  }
-}
 
 /// Colours fill the whole rig with colour and draw no shape of their own;
 /// every other effect is a shape, which a colour can paint.
@@ -1040,7 +994,6 @@ function isColorValue(value: unknown) {
 
 /// Settings that do nothing as the effect stands, or say again what another
 /// setting already says, stay out of sight:
-///  - held to the tempo, its speed (the beats set it);
 ///  - running up each bar, its angle; across the rig, its stagger;
 ///  - with an angle, the left/right direction (180° runs it back);
 ///  - in the nodes, a shape's black background (a Mix puts things behind),
@@ -1053,8 +1006,6 @@ export function isHiddenParam(
 ): boolean {
   const defaults = DEFAULT_PARAMS[effect] ?? {};
   const value = (k: string) => (k in params ? params[k] : defaults[k]);
-  const sync = value("sync");
-  if (typeof sync === "number" && sync > 0 && TEMPO_KEYS.includes(key)) return true;
   const axis = value("axis");
   if (key === "angle" && axis === "bar") return true;
   if (key === "stagger" && "axis" in defaults && axis !== "bar") return true;

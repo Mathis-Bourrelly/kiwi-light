@@ -199,7 +199,7 @@ mod tests {
     }
 
     fn ctx_at(total_pixels: usize, time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels, time_seconds, frame_index: 0, seed: 0, beat: 0.0 }
+        RenderContext { total_pixels, time_seconds, frame_index: 0, seed: 0 }
     }
 
     fn gradient() -> Gradient {

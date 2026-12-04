@@ -16,7 +16,6 @@ type Step = {
   effect: EffectSpec;
   transition: Transition;
   hold_seconds: number | null;
-  hold_beats?: number | null;
 };
 type Ending =
   | { type: "loop" }
@@ -97,12 +96,11 @@ function endingLabel(ending: Ending): string {
   return `→ Cue "${ending.name}"`;
 }
 
-/// Total run time, or null as soon as one step waits for a GO or is counted
-/// in beats (its length then depends on the tempo).
+/// Total run time, or null as soon as one step waits for a GO.
 function totalSeconds(sequence: Sequence): number | null {
   let total = 0;
   for (const step of sequence.steps) {
-    if (step.hold_beats != null || step.hold_seconds === null) return null;
+    if (step.hold_seconds === null) return null;
     total += step.hold_seconds;
   }
   return total;
@@ -573,9 +571,7 @@ export default function SequenceEditor({ effects, dock, presetsVersion, onChange
                         onClick={() => patchStep(index, { hold_seconds: nextHold(step.hold_seconds) })}
                         title="How long it stays — click to change. GO waits for the operator."
                       >
-                        {step.hold_beats != null
-                          ? `⏱ ${step.hold_beats} beats`
-                          : step.hold_seconds === null
+                        {step.hold_seconds === null
                             ? "⏸ GO"
                             : `⏱ ${describe(step.hold_seconds)}`}
                       </button>

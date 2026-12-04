@@ -4,16 +4,16 @@ use serde_json::{json, Value};
 
 use crate::effect_spec::{build_effect_at, EffectSpec};
 
-/// Where a modulated value comes from, read from the show's beat count.
+/// Where a modulated value comes from, read from the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
-    /// Steps through its values, one every `every` beats: fast, slow, fast…
+    /// Steps through its values, one every `every` seconds: fast, slow, fast…
     Alternate { values: Vec<Value>, every: f64 },
-    /// A new number between `min` and `max` every `every` beats.
+    /// A new number between `min` and `max` every `every` seconds.
     Random { min: f64, max: f64, every: f64, salt: u64 },
-    /// A new fully saturated colour every `every` beats.
+    /// A new fully saturated colour every `every` seconds.
     RandomColor { every: f64, salt: u64 },
-    /// Swings between `min` and `max` over `every` beats.
+    /// Swings between `min` and `max` over `every` seconds.
     Wave { min: f64, max: f64, every: f64, shape: Shape },
 }
 
@@ -71,25 +71,25 @@ impl Source {
         }
     }
 
-    /// The value at this beat. Random ones are drawn from the slot number, so
-    /// the same beat always gives the same value: a preview and the show agree.
-    pub fn value_at(&self, beat: f64) -> Value {
+    /// The value at this time. Random ones are drawn from the slot number, so
+    /// the same moment always gives the same value: a preview and the show agree.
+    pub fn value_at(&self, time: f64) -> Value {
         match self {
             Source::Alternate { values, every } => {
-                let slot = (beat / every).floor().rem_euclid(values.len() as f64) as usize;
+                let slot = (time / every).floor().rem_euclid(values.len() as f64) as usize;
                 values[slot.min(values.len() - 1)].clone()
             }
             Source::Random { min, max, every, salt } => {
-                let t = unit(*salt, (beat / every).floor() as i64);
+                let t = unit(*salt, (time / every).floor() as i64);
                 json!(round(min + (max - min) * t))
             }
             Source::RandomColor { every, salt } => {
-                let hue = unit(*salt, (beat / every).floor() as i64) as f32;
+                let hue = unit(*salt, (time / every).floor() as i64) as f32;
                 let pixel = hsv_to_pixel(hue, 1.0, 1.0);
                 json!({ "r": pixel.r, "g": pixel.g, "b": pixel.b, "w": 0 })
             }
             Source::Wave { min, max, every, shape } => {
-                let phase = (beat / every).rem_euclid(1.0);
+                let phase = (time / every).rem_euclid(1.0);
                 let level = match shape {
                     Shape::Sine => 0.5 - 0.5 * (phase * std::f64::consts::TAU).cos(),
                     Shape::Triangle => 1.0 - (2.0 * phase - 1.0).abs(),
@@ -163,9 +163,9 @@ impl Modulated {
 }
 
 impl Modulated {
-    /// The look as the driven values stand at this beat, rebuilt if they moved.
+    /// The look as the driven values stand at this time, rebuilt if they moved.
     fn current(&mut self, ctx: &RenderContext) -> &mut Box<dyn Effect + Send> {
-        let values: Vec<Value> = self.bindings.iter().map(|b| b.source.value_at(ctx.beat)).collect();
+        let values: Vec<Value> = self.bindings.iter().map(|b| b.source.value_at(ctx.time_seconds)).collect();
         if self.inner.is_none() || values != self.applied {
             let spec = EffectSpec::new(self.look.effect.clone(), self.params_with(&values));
             let mut effect = build_effect_at(&spec, &self.grid, self.depth + 1);
@@ -216,8 +216,8 @@ mod tests {
     use super::*;
     use lighting_core::{Pixel, Rig};
 
-    fn red_at(effect: &mut Modulated, beat: f64) -> u8 {
-        let ctx = RenderContext { total_pixels: 4, time_seconds: 0.0, frame_index: 0, seed: 0, beat };
+    fn red_at(effect: &mut Modulated, time: f64) -> u8 {
+        let ctx = RenderContext { total_pixels: 4, time_seconds: time, frame_index: 0, seed: 0 };
         let mut frame = Frame::black(4);
         effect.render(&ctx, &mut frame);
         frame.get(0).copied().unwrap_or(Pixel::BLACK).r
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn alternate_switches_every_n_beats() {
+    fn alternate_switches_every_n_seconds() {
         let mut effect = solid_alternating(4.0);
         assert_eq!(red_at(&mut effect, 0.5), 200);
         assert_eq!(red_at(&mut effect, 3.9), 200);
@@ -250,8 +250,8 @@ mod tests {
         let source = Source::Random { min: 2.0, max: 3.0, every: 2.0, salt: 7 };
         let a = source.value_at(4.1).as_f64().unwrap();
         assert_eq!(a, source.value_at(5.9).as_f64().unwrap());
-        for beat in 0..50 {
-            let v = source.value_at(beat as f64).as_f64().unwrap();
+        for second in 0..50 {
+            let v = source.value_at(second as f64).as_f64().unwrap();
             assert!((2.0..=3.0).contains(&v), "{v}");
         }
     }

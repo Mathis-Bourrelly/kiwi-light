@@ -12,7 +12,6 @@ import ShowFiles from "./ShowFiles";
 import SettingsModal from "./SettingsModal";
 import Rig2D from "./Rig2D";
 import RigGrid from "./RigGrid";
-import TempoBar from "./TempoBar";
 import { listen } from "@tauri-apps/api/event";
 import { PRESETS_CHANGED } from "./nodes/NodeEditor";
 import logo from "./assets/kiwi_light.svg";
@@ -609,7 +608,6 @@ function App() {
           <span className="toolbar-value">{Math.round(master * 100)}%</span>
         </div>
         <div className="toolbar-group">
-          <TempoBar compact />
           <button className="btn nodes-open" onClick={() => invoke("open_node_editor")} title="Open the node editor in its own window">
             ◆ Nodes
           </button>

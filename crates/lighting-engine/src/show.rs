@@ -76,9 +76,10 @@ impl std::fmt::Display for ShowError {
 /// patch's default layout if no custom bar positions were saved.
 pub fn load_show(path: impl AsRef<std::path::Path>) -> Result<Show, ShowError> {
     let project = Project::load(path).map_err(ShowError::Project)?;
-    let cues = cues_from_project(&project).map_err(ShowError::Json)?;
-    let presets = presets_from_project(&project).map_err(ShowError::Json)?;
-    let sequences = sequences_from_project(&project).map_err(ShowError::Json)?;
+    let mut cues = cues_from_project(&project).map_err(ShowError::Json)?;
+    let mut presets = presets_from_project(&project).map_err(ShowError::Json)?;
+    let mut sequences = sequences_from_project(&project).map_err(ShowError::Json)?;
+    crate::settle::settle_all(&mut cues, &mut presets, &mut sequences);
     let bindings = bindings_from_project(&project).map_err(ShowError::Json)?;
     let rig = project.rig.clone().unwrap_or_else(|| Rig::uniform(project.patch.bars, project.patch.pixels_per_bar));
     Ok(Show { patch: project.patch, rig, cues, presets, sequences, bindings })

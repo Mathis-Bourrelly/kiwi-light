@@ -68,7 +68,7 @@ mod tests {
     use crate::axis::Axis;
 
     fn ctx_at(time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels: 21, time_seconds, frame_index: 0, seed: 0, beat: 0.0 }
+        RenderContext { total_pixels: 21, time_seconds, frame_index: 0, seed: 0 }
     }
 
     fn comet() -> Comet {
@@ -140,7 +140,7 @@ mod tests {
         effect.speed = 0.0;
         effect.tail = 0.1;
         let mut frame = Frame::black(20);
-        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut frame);
 
         // Every column's foot holds a head, not just the first pixel of the rig.
         for column in 0..4 {
@@ -157,7 +157,7 @@ mod tests {
         effect.tail = 0.1;
         effect.stagger = 1.0;
         let mut frame = Frame::black(20);
-        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut frame);
 
         let heads: Vec<usize> = (0..4)
             .map(|column| (0..5).max_by_key(|row| frame.get(column * 5 + row).unwrap().r).unwrap())

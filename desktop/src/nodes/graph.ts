@@ -1,14 +1,15 @@
 // The show behind the Nodes window, and how it turns into the plain sequence
 // the engine plays.
 //
-// Time lives on the timeline: clips on tracks, counted in beats. Each clip
+// Time lives on the timeline: clips on tracks, counted in seconds. Each clip
 // is attached to a look node of the graph below it, and clips playing at
 // the same moment on different tracks are stacked.
 //
 // The graph only makes pictures. Two kinds of wire run through it:
-//  - look wires (amber): effects feed Mix and Beat nodes, which feed clips;
+//  - look wires (amber): effects feed Mix nodes, colours paint shapes, and
+//    looks feed clips;
 //  - value wires (green): modifiers (Alternate, Random, Wave) drive any
-//    parameter of a look node — a speed, a colour, a mix amount — on the beat.
+//    parameter of a look node — a speed, a colour, a mix amount — over time.
 //
 // The engine never sees the graph: the editor compiles it on every change
 // and stores it beside the compiled steps, to reopen it.
@@ -33,15 +34,14 @@ export type Step = {
   effect: EffectSpec;
   transition: Transition;
   hold_seconds: number | null;
-  hold_beats?: number | null;
-  fade_beats?: number | null;
+  /// The library look it plays, by id, instead of its own.
+  look?: string | null;
 };
 export type Sequence = { name: string; steps: Step[]; ending: Ending; graph?: unknown; show_clock?: boolean };
 
 export type NodeData =
   | { kind: "effect"; name: string; effect: string; params: Record<string, unknown> }
   | { kind: "mix"; blend: Blend; opacity: number }
-  | { kind: "beat"; every: number; decay: number; floor: number }
   | { kind: "alternate"; valueType: ValueType; values: ModValue[]; every: number }
   | { kind: "random"; valueType: ValueType; min: number; max: number; every: number }
   | { kind: "wave"; min: number; max: number; every: number; shape: WaveShape };
@@ -74,12 +74,12 @@ export interface View {
 export interface Clip {
   id: string;
   track: number;
-  /// In beats from the start of the show.
+  /// In seconds from the start of the sequence.
   start: number;
   length: number;
   /// The look node it plays, or null while nothing is attached.
   node: string | null;
-  /// Fade in, in beats.
+  /// Fade in, in seconds.
   fade: number;
 }
 
@@ -88,11 +88,11 @@ export interface Timeline {
   loop: boolean;
   clips: Clip[];
   /// Horizontal zoom.
-  pxPerBeat: number;
+  pxPerSecond: number;
 }
 
 export interface Graph {
-  version: 2;
+  version: 3;
   nodes: GNode[];
   wires: Wire[];
   view: View;
@@ -132,7 +132,7 @@ export const BLACK: Color = { r: 0, g: 0, b: 0, w: 0 };
 const DARK: EffectSpec = { effect: "solid", params: { color: BLACK, intensity: 0 } };
 const MAX_LAYERS = 8;
 export const MAX_TRACKS = 6;
-export const DEFAULT_CLIP_BEATS = 16;
+export const DEFAULT_CLIP_SECONDS = 8;
 
 export function isColor(value: unknown): value is Color {
   return typeof value === "object" && value !== null && "r" in value && "g" in value && "b" in value;
@@ -143,7 +143,7 @@ export function isModifier(kind: NodeKind) {
 }
 
 export function isLook(kind: NodeKind) {
-  return kind === "effect" || kind === "mix" || kind === "beat";
+  return kind === "effect" || kind === "mix";
 }
 
 /// Colours made of two colours, either of which can be a whole look
@@ -207,14 +207,6 @@ export function paramPorts(node: GNode, graph?: Graph, all = false): PortDef[] {
     );
   }
   if (d.kind === "mix") return [{ id: "p:opacity", type: "value", label: "Amount", valueType: "number" }];
-  // Beat's own settings come after its Look input.
-  if (d.kind === "beat") {
-    return [
-      { id: "p:every", type: "value", label: "Every", valueType: "number" },
-      { id: "p:decay", type: "value", label: "Decay", valueType: "number" },
-      { id: "p:floor", type: "value", label: "Floor", valueType: "number" },
-    ];
-  }
   return [];
 }
 
@@ -223,7 +215,6 @@ export function paramValue(node: GNode, key: string): unknown {
   const d = node.data;
   if (d.kind === "effect") return d.params[key] ?? defaultParamsFor(d.effect)[key];
   if (d.kind === "mix" && key === "opacity") return d.opacity;
-  if (d.kind === "beat") return d[key as "every" | "decay" | "floor"];
   return undefined;
 }
 
@@ -237,7 +228,6 @@ export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | n
   // Every look node has one output, the look; its look inputs come first,
   // then its settings.
   if (d.kind === "mix") inputs.push({ id: "base", type: "look", label: "Bottom" }, { id: "top", type: "look", label: "Top" });
-  if (d.kind === "beat") inputs.push({ id: "look", type: "look", label: "Look" });
   // A shape takes its colour from whatever is plugged in here; a two-colour
   // colour takes a whole look in place of either colour.
   const colours = d.kind === "effect" ? { ...defaultParamsFor(d.effect), ...d.params } : {};
@@ -300,33 +290,28 @@ export function defaultData(kind: NodeKind): NodeData {
   switch (kind) {
     case "mix":
       return { kind, blend: "add", opacity: 1 };
-    case "beat":
-      return { kind, every: 1, decay: 0.5, floor: 0 };
     case "alternate":
-      return { kind, valueType: "number", values: [0.5, 2], every: 4 };
+      return { kind, valueType: "number", values: [0.5, 2], every: 2 };
     case "random":
-      return { kind, valueType: "number", min: 0, max: 1, every: 1 };
+      return { kind, valueType: "number", min: 0, max: 1, every: 0.5 };
     case "wave":
-      return { kind, min: 0, max: 1, every: 8, shape: "sine" };
+      return { kind, min: 0, max: 1, every: 4, shape: "sine" };
     case "effect":
       return { kind, name: "Solid", effect: "solid", params: {} };
   }
 }
 
 export function emptyTimeline(): Timeline {
-  return { tracks: 2, loop: true, clips: [], pxPerBeat: 14 };
+  return { tracks: 2, loop: true, clips: [], pxPerSecond: 28 };
 }
 
 export function emptyGraph(): Graph {
-  return { version: 2, nodes: [], wires: [], view: { x: 60, y: 40, zoom: 1 }, timeline: emptyTimeline() };
+  return { version: 3, nodes: [], wires: [], view: { x: 60, y: 40, zoom: 1 }, timeline: emptyTimeline() };
 }
 
-/// Beats a step of an older show lasted: its beats, else its seconds at 120
-/// BPM, else (a step waiting for GO) two bars.
-function beatsOf(step: Step) {
-  if (step.hold_beats != null && step.hold_beats > 0) return step.hold_beats;
-  if (step.hold_seconds != null && step.hold_seconds > 0) return Math.max(1, Math.round(step.hold_seconds * 2));
-  return 8;
+/// Seconds a step lasted; one waiting for GO gets four.
+function secondsOf(step: Step) {
+  return step.hold_seconds != null && step.hold_seconds > 0 ? step.hold_seconds : 4;
 }
 
 /// Lays a show from the Shows tab out as clips, one look node per step.
@@ -339,8 +324,8 @@ export function graphFromSequence(sequence: Sequence): Graph {
       40 + (index % 4) * 230,
       30 + Math.floor(index / 4) * 130,
     );
-    const length = beatsOf(step);
-    const fade = step.transition.type === "fade" ? Math.round(step.transition.duration_seconds * 2 * 4) / 4 : 0;
+    const length = secondsOf(step);
+    const fade = step.transition.type === "fade" ? step.transition.duration_seconds : 0;
     graph.nodes.push(node);
     graph.timeline.clips.push({ id: newId(), track: 0, start: at, length, node: node.id, fade });
     at += length;
@@ -349,12 +334,89 @@ export function graphFromSequence(sequence: Sequence): Graph {
   return graph;
 }
 
+/// Seconds in a beat at the 120 BPM shows were made at when they counted beats.
+const SECONDS_PER_BEAT = 0.5;
+
 /// Opens a graph saved by any version of the editor. The first one chained
-/// Start and Step nodes; those become clips, in order.
+/// Start and Step nodes; those become clips, in order. The second counted
+/// beats; the third counts seconds.
 export function migrate(raw: unknown): Graph {
   const old = raw as { version?: number; nodes?: GNode[]; wires?: Wire[]; view?: View; timeline?: Timeline };
-  if (old?.version === 2 && old.timeline) return old as Graph;
+  if (old?.version === 3 && old.timeline) return old as Graph;
+  if (old?.version === 2 && old.timeline) return fromBeats(old as unknown as BeatGraph);
+  return fromBeats(fromChain(old));
+}
 
+type BeatGraph = Omit<Graph, "version" | "timeline"> & { version: 2; timeline: Omit<Timeline, "pxPerSecond"> & { pxPerBeat: number } };
+
+/// What a held-to-the-beat effect becomes: the speed that made the same move
+/// in the same time (see the engine's `settle`).
+function settleParams(effect: string, params: Record<string, unknown>) {
+  const sync = params.sync;
+  if (typeof sync !== "number") return params;
+  const next = { ...params };
+  delete next.sync;
+  if (sync > 0) {
+    const speed = 1 / (sync * SECONDS_PER_BEAT * (effect === "bounce" ? 2 : 1));
+    const key = ["speed", "rate", "frequency"].find((k) => k in next) ?? "speed";
+    const sign = typeof next[key] === "number" && (next[key] as number) < 0 ? -1 : 1;
+    next[key] = sign * speed;
+  }
+  return next;
+}
+
+/// A graph counted in beats, counted in seconds. Beat nodes go: what fed
+/// one feeds what it fed.
+function fromBeats(old: BeatGraph): Graph {
+  type Any = { kind: string; [key: string]: unknown };
+  const beats = new Set(old.nodes.filter((n) => (n.data as Any).kind === "beat").map((n) => n.id));
+  const sourceOf = (id: string, seen = new Set<string>()): string | null => {
+    const from = old.wires.find((w) => w.to === id && w.toPort === "look")?.from ?? null;
+    if (from && beats.has(from) && !seen.has(from)) return sourceOf(from, seen.add(from));
+    return from;
+  };
+  const wires: Wire[] = [];
+  for (const w of old.wires) {
+    if (beats.has(w.to)) continue;
+    if (!beats.has(w.from)) {
+      wires.push(w);
+      continue;
+    }
+    const from = sourceOf(w.from);
+    if (from) wires.push({ ...w, from });
+  }
+  const nodes = old.nodes
+    .filter((n) => !beats.has(n.id))
+    .map((n): GNode => {
+      const d = n.data;
+      if (d.kind === "effect") return { ...n, data: { ...d, params: settleParams(d.effect, d.params) } };
+      if (isModifier(d.kind)) return { ...n, data: { ...d, every: (d as { every: number }).every * SECONDS_PER_BEAT } as NodeData };
+      return n;
+    });
+  const clipNode = (id: string | null) => (id && beats.has(id) ? sourceOf(id) : id);
+  const t = old.timeline;
+  return {
+    version: 3,
+    nodes,
+    wires,
+    view: old.view,
+    timeline: {
+      tracks: t.tracks,
+      loop: t.loop,
+      clips: t.clips.map((c) => ({
+        ...c,
+        node: clipNode(c.node),
+        start: c.start * SECONDS_PER_BEAT,
+        length: c.length * SECONDS_PER_BEAT,
+        fade: c.fade * SECONDS_PER_BEAT,
+      })),
+      pxPerSecond: (t.pxPerBeat ?? 14) / SECONDS_PER_BEAT,
+    },
+  };
+}
+
+/// The very first graphs: Start and Step nodes chained in order.
+function fromChain(old: { nodes?: GNode[]; wires?: Wire[]; view?: View } | undefined): BeatGraph {
   type OldNode = { id: string; x: number; y: number; data: { kind: string; [key: string]: unknown } };
   const nodes = (old?.nodes ?? []) as unknown as OldNode[];
   const wires = old?.wires ?? [];
@@ -362,8 +424,7 @@ export function migrate(raw: unknown): Graph {
   const next = (id: string) => byId.get(wires.find((w) => w.from === id && w.fromPort === "next")?.to ?? "");
   const lookOf = (id: string) => wires.find((w) => w.to === id && w.toPort === "look")?.from ?? null;
 
-  const timeline = emptyTimeline();
-  timeline.loop = false;
+  const timeline = { tracks: 2, loop: false, clips: [] as Clip[], pxPerBeat: 14 };
   const start = nodes.find((n) => n.data.kind === "start");
   const seen = new Set<string>();
   let at = 0;
@@ -384,7 +445,7 @@ export function migrate(raw: unknown): Graph {
 
   const timeNodes = new Set(nodes.filter((n) => ["start", "step", "cue"].includes(n.data.kind)).map((n) => n.id));
   return {
-    version: 2,
+    version: 2 as const,
     nodes: nodes.filter((n) => !timeNodes.has(n.id)) as unknown as GNode[],
     wires: wires.filter((w) => !timeNodes.has(w.from) && !timeNodes.has(w.to)),
     view: old?.view ?? { x: 60, y: 40, zoom: 1 },
@@ -479,10 +540,13 @@ export function removeNode(graph: Graph, id: string): Graph {
 
 // -------------------------------------------------------------- compiling
 
-const EVERY_LABELS: Record<number, string> = { 0.25: "¼", 0.5: "½", 1: "1 beat", 2: "2 beats", 4: "1 bar", 8: "2 bars", 16: "4 bars" };
-
-export function everyLabel(beats: number) {
-  return EVERY_LABELS[beats] ?? `${beats} beats`;
+/// A length of time as a node shows it: "0.5 s", "2 s", "1 min 30 s".
+export function secondsLabel(seconds: number) {
+  const s = Math.round(seconds * 100) / 100;
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  const rest = Math.round((s - m * 60) * 10) / 10;
+  return rest ? `${m} min ${rest} s` : `${m} min`;
 }
 
 export function displayName(node: GNode): string {
@@ -492,8 +556,6 @@ export function displayName(node: GNode): string {
       return d.name || d.effect;
     case "mix":
       return "Mix";
-    case "beat":
-      return "Beat";
     case "alternate":
       return "Alternate";
     case "random":
@@ -579,13 +641,6 @@ export function lookSpec(graph: Graph, nodeId: string, problems: Problem[] = [],
       const shape = wrap({ effect: d.effect, params: d.params }, bindingsOf(graph, nodeId, (key) => `/${key}`));
       const paint = inputOf(graph, nodeId, "color");
       return paint ? { effect: "paint", params: { shape, color: lookSpec(graph, paint.id, problems, inner) } } : shape;
-    }
-    case "beat": {
-      const source = inputOf(graph, nodeId, "look");
-      if (!source) problems.push({ node: nodeId, message: "Beat has nothing plugged into its Look input" });
-      const look = source ? lookSpec(graph, source.id, problems, inner) : DARK;
-      const spec = { effect: "beat", params: { every: d.every, decay: d.decay, floor: d.floor, look } };
-      return wrap(spec, bindingsOf(graph, nodeId, (key) => `/${key}`));
     }
     case "mix": {
       const bindings: Binding[] = [];
@@ -673,10 +728,8 @@ export function compile(graph: Graph): Compiled {
     steps.push({
       name: names.join(" + ") || "Dark",
       effect,
-      transition: fade > 0 ? { type: "fade", duration_seconds: 1 } : { type: "cut" },
-      hold_seconds: null,
-      hold_beats: t1 - t0,
-      fade_beats: fade > 0 ? fade : null,
+      transition: fade > 0 ? { type: "fade", duration_seconds: fade } : { type: "cut" },
+      hold_seconds: t1 - t0,
     });
     segments.push({ start: t0, end: t1 });
   }
@@ -695,7 +748,7 @@ export function compile(graph: Graph): Compiled {
 
 /// Effects that are made of other looks, and open into nodes.
 export function isComposite(effect: string) {
-  return effect === "layers" || effect === "beat" || effect === "modulate" || effect === "paint" || effect === "between";
+  return effect === "layers" || effect === "modulate" || effect === "paint" || effect === "between";
 }
 
 type Target = { node: string; port: string } | null;
@@ -733,7 +786,7 @@ function modifierFrom(source: Record<string, unknown>): NodeData | null {
 }
 
 /// Opens a look into the nodes that make it: a stack becomes its looks
-/// joined by Mix nodes, a beat a Beat node, and each value a modifier drove
+/// joined by Mix nodes, and each value a modifier drove
 /// a modifier node wired to that parameter. A plain effect is one node,
 /// called `name`. The nodes come laid out from (x, y), sources on the left.
 export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: number): { nodes: GNode[]; wires: Wire[]; root: string } {
@@ -789,21 +842,6 @@ export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: numb
           const i = Number(match[1]);
           if (match[2] === "opacity") return mixes[i] ? { node: mixes[i]!, port: "p:opacity" } : null;
           return children[i]?.resolve(match[3]) ?? null;
-        },
-      };
-    }
-
-    if (spec.effect === "beat") {
-      const look = (p.look ?? {}) as Partial<EffectSpec>;
-      const effect = typeof look.effect === "string" ? look.effect : "solid";
-      const child = open({ effect, params: look.params ?? {} }, effectLabel(effect), depth + 1);
-      const beat = add({ kind: "beat", every: num(p.every, 1), decay: num(p.decay, 0.5), floor: num(p.floor, 0) });
-      wire(child.root, "look", beat, "look");
-      return {
-        root: beat,
-        resolve: (path) => {
-          if (["/every", "/decay", "/floor"].includes(path)) return { node: beat, port: `p:${path.slice(1)}` };
-          return path.startsWith("/look/params/") ? child.resolve(path.slice("/look/params".length)) : null;
         },
       };
     }
@@ -867,7 +905,7 @@ export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: numb
 /// Columns from left to right: modifiers, then each look one column right of
 /// what feeds it. In a column, nodes stack, each level with what feeds it.
 function layout(nodes: GNode[], wires: Wire[], x: number, y: number) {
-  const graph: Graph = { version: 2, nodes, wires, view: { x: 0, y: 0, zoom: 1 }, timeline: emptyTimeline() };
+  const graph: Graph = { version: 3, nodes, wires, view: { x: 0, y: 0, zoom: 1 }, timeline: emptyTimeline() };
   const column = new Map<string, number>();
   const columnOf = (id: string, seen = new Set<string>()): number => {
     if (column.has(id)) return column.get(id)!;

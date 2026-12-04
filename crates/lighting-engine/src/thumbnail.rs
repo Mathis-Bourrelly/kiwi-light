@@ -48,8 +48,7 @@ pub fn render_thumbnail(
     (0..frames)
         .map(|index| {
             let time_seconds = if frames == 0 { 0.0 } else { duration_seconds * index as f64 / frames as f64 };
-            // At 120 BPM, so a look that follows the beat moves in its thumbnail.
-            let ctx = RenderContext { total_pixels, time_seconds, frame_index: index as u64, seed, beat: time_seconds * 2.0 };
+            let ctx = RenderContext { total_pixels, time_seconds, frame_index: index as u64, seed };
             let mut frame = Frame::black(total_pixels);
             effect.render(&ctx, &mut frame);
             frame

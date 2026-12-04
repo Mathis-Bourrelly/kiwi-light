@@ -71,19 +71,21 @@ pub fn read_bundle(path: impl AsRef<Path>) -> Result<Bundle, ShowError> {
     let text = std::fs::read_to_string(path).map_err(|e| ShowError::Project(lighting_core::ProjectError::Io(e)))?;
     let value: serde_json::Value = serde_json::from_str(&text).map_err(ShowError::Json)?;
 
-    if value.get("kind").and_then(serde_json::Value::as_str) == Some(BUNDLE_KIND) {
-        return serde_json::from_value(value).map_err(ShowError::Json);
-    }
-
-    let project: Project = serde_json::from_value(value).map_err(ShowError::Json)?;
-    Ok(Bundle {
-        kind: BUNDLE_KIND.to_string(),
-        version: BUNDLE_VERSION,
-        name: project.name.clone(),
-        cues: cues_from_project(&project).map_err(ShowError::Json)?,
-        presets: presets_from_project(&project).map_err(ShowError::Json)?,
-        sequences: sequences_from_project(&project).map_err(ShowError::Json)?,
-    })
+    let mut bundle = if value.get("kind").and_then(serde_json::Value::as_str) == Some(BUNDLE_KIND) {
+        serde_json::from_value(value).map_err(ShowError::Json)?
+    } else {
+        let project: Project = serde_json::from_value(value).map_err(ShowError::Json)?;
+        Bundle {
+            kind: BUNDLE_KIND.to_string(),
+            version: BUNDLE_VERSION,
+            name: project.name.clone(),
+            cues: cues_from_project(&project).map_err(ShowError::Json)?,
+            presets: presets_from_project(&project).map_err(ShowError::Json)?,
+            sequences: sequences_from_project(&project).map_err(ShowError::Json)?,
+        }
+    };
+    crate::settle::settle_all(&mut bundle.cues, &mut bundle.presets, &mut bundle.sequences);
+    Ok(bundle)
 }
 
 /// A name that is not taken yet: `Opening`, then `Opening (2)`, `Opening (3)`.

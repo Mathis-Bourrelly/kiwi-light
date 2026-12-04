@@ -117,8 +117,17 @@ pub fn update_cue(
     duration_seconds: Option<f64>,
 ) -> Result<bool, String> {
     let transition = build_transition(&transition_type, duration_seconds)?;
-    let cue = Cue::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)), transition);
-    Ok(state.lock().unwrap().update_cue(index, cue))
+    let mut cue = Cue::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)), transition);
+    let mut engine = state.lock().unwrap();
+    // The form edits the look, name and transition; what the cue links to,
+    // its key and its scene stay as they were.
+    if let Some(old) = engine.timeline.cues().get(index) {
+        cue.look = old.look.clone();
+        cue.sequence = old.sequence.clone();
+        cue.key = old.key.clone();
+        cue.scene = old.scene.clone();
+    }
+    Ok(engine.update_cue(index, cue))
 }
 
 #[tauri::command]
@@ -130,7 +139,10 @@ pub fn remove_cue(state: State<SharedEngine>, index: usize) -> bool {
 pub fn duplicate_cue(state: State<SharedEngine>, index: usize) -> bool {
     let mut engine = state.lock().unwrap();
     let Some(original) = engine.timeline.cues().get(index).cloned() else { return false };
-    let copy = Cue::new(format!("{} copy", original.name), original.effect, original.transition);
+    // It plays the same thing; the key and the OBS scene stay with the original.
+    let mut copy = Cue::new(format!("{} copy", original.name), original.effect, original.transition);
+    copy.look = original.look;
+    copy.sequence = original.sequence;
     engine.add_cue(copy);
     true
 }
@@ -197,45 +209,6 @@ pub fn duplicate_preset(state: State<SharedEngine>, index: usize) -> bool {
     let copy = Preset::new(format!("{} copy", original.name), original.effect);
     engine.add_preset(copy);
     true
-}
-
-/// The tempo as the UI needs it to blink in time: the beat count is read
-/// together with the tempo, so the window can run the count on by itself
-/// between two reads.
-#[derive(Serialize)]
-pub struct TempoInfo {
-    pub bpm: f64,
-    pub beat: f64,
-}
-
-fn tempo_of(engine: &crate::engine::EngineState) -> TempoInfo {
-    TempoInfo { bpm: engine.timeline.bpm(), beat: engine.timeline.beat() }
-}
-
-#[tauri::command]
-pub fn get_tempo(state: State<SharedEngine>) -> TempoInfo {
-    tempo_of(&state.lock().unwrap())
-}
-
-#[tauri::command]
-pub fn set_bpm(state: State<SharedEngine>, bpm: f64) -> TempoInfo {
-    let mut engine = state.lock().unwrap();
-    engine.timeline.set_bpm(bpm);
-    tempo_of(&engine)
-}
-
-#[tauri::command]
-pub fn tap_tempo(state: State<SharedEngine>) -> TempoInfo {
-    let mut engine = state.lock().unwrap();
-    engine.timeline.tap_tempo();
-    tempo_of(&engine)
-}
-
-#[tauri::command]
-pub fn resync_beat(state: State<SharedEngine>) -> TempoInfo {
-    let mut engine = state.lock().unwrap();
-    engine.timeline.resync_beat();
-    tempo_of(&engine)
 }
 
 /// Opens the node editor in a window of its own, or brings it forward if it

@@ -93,7 +93,7 @@ mod tests {
     use crate::axis::Axis;
 
     fn ctx_at(time_seconds: f64, total_pixels: usize) -> RenderContext {
-        RenderContext { total_pixels, time_seconds, frame_index: 0, seed: 0, beat: 0.0 }
+        RenderContext { total_pixels, time_seconds, frame_index: 0, seed: 0 }
     }
 
     fn chase() -> Chase {
@@ -193,7 +193,7 @@ mod tests {
         effect.track = Track::new(bars(), Axis::Bar);
         effect.speed = 0.0;
         let mut frame = Frame::black(20);
-        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut frame);
 
         // Rows 0 and 4 of every column: each block wraps inside its own bar
         // instead of running on into the neighbouring one, which is the whole
@@ -208,7 +208,7 @@ mod tests {
         effect.speed = 0.0;
         effect.stagger = 1.0;
         let mut frame = Frame::black(20);
-        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut frame);
 
         let rows: Vec<usize> = lit_indices(&frame).iter().map(|i| i % 5).collect();
         assert!(rows.windows(2).any(|pair| pair[0] != pair[1]), "columns should not all light the same row: {rows:?}");
@@ -219,11 +219,11 @@ mod tests {
         let mut along_rig = chase();
         along_rig.track = Track::new(bars(), Axis::Rig);
         let mut with_grid = Frame::black(20);
-        along_rig.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut with_grid);
+        along_rig.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut with_grid);
 
         let mut bare = chase();
         let mut without_grid = Frame::black(20);
-        bare.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut without_grid);
+        bare.render(&RenderContext { total_pixels: 20, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut without_grid);
 
         assert!(with_grid.iter().eq(without_grid.iter()));
     }

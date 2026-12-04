@@ -146,7 +146,7 @@ mod tests {
         let grid = Rig::uniform(BARS as u32, PIXELS).logical_grid();
         let mut effect = build_effect(spec, &grid);
         let mut frame = Frame::black(BARS * PIXELS);
-        effect.render(&RenderContext { total_pixels: BARS * PIXELS, time_seconds, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: BARS * PIXELS, time_seconds, frame_index: 0, seed: 0 }, &mut frame);
         frame
     }
 

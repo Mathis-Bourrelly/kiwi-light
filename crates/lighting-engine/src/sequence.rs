@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::cue::Cue;
+use crate::cue::{Cue, Transition};
 
 /// What a sequence does once its last step has had its time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,14 +34,12 @@ pub struct Step {
     /// sequence that runs itself up to a point and then holds for the operator.
     #[serde(default)]
     pub hold_seconds: Option<f64>,
-    /// A length in beats of the show's tempo instead, so the step follows the
-    /// music when the tempo changes. Wins over `hold_seconds` when set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hold_beats: Option<f64>,
-    /// A fade in beats instead of the transition's seconds, so it keeps time
-    /// with the music. Only used when the transition is a fade.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fade_beats: Option<f64>,
+    /// Lengths in beats, from shows that kept time with a tempo. Only read,
+    /// and turned into seconds as the show loads (see `settle`).
+    #[serde(default, skip_serializing)]
+    hold_beats: Option<f64>,
+    #[serde(default, skip_serializing)]
+    fade_beats: Option<f64>,
 }
 
 impl Step {
@@ -49,16 +47,17 @@ impl Step {
         Self { cue, hold_seconds, hold_beats: None, fade_beats: None }
     }
 
-    /// A step that lasts a number of beats rather than seconds.
-    pub fn in_beats(cue: Cue, beats: f64) -> Self {
-        Self { cue, hold_seconds: None, hold_beats: Some(beats), fade_beats: None }
-    }
-
-    /// How long the step lasts at this tempo, in seconds; `None` waits for GO.
-    pub fn hold_at(&self, bpm: f64) -> Option<f64> {
-        match self.hold_beats.filter(|beats| *beats > 0.0) {
-            Some(beats) if bpm > 0.0 => Some(beats * 60.0 / bpm),
-            _ => self.hold(),
+    /// Turns lengths counted in beats into seconds, at the 120 BPM they were
+    /// counted at.
+    pub(crate) fn settle(&mut self) {
+        let seconds = crate::settle::SECONDS_PER_BEAT;
+        if let Some(beats) = self.hold_beats.take().filter(|b| *b > 0.0) {
+            self.hold_seconds = Some(beats * seconds);
+        }
+        if let Some(beats) = self.fade_beats.take().filter(|b| *b > 0.0) {
+            if let Transition::Fade { .. } = self.cue.transition {
+                self.cue.transition = Transition::Fade { duration_seconds: beats * seconds };
+            }
         }
     }
 
@@ -100,7 +99,6 @@ impl Sequence {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cue::Transition;
     use crate::effect_spec::EffectSpec;
     use serde_json::{json, Value};
 
@@ -125,19 +123,9 @@ mod tests {
     }
 
     #[test]
-    fn a_step_in_beats_follows_the_tempo() {
-        let mut beats = step("drop", Some(10.0));
-        beats.hold_beats = Some(8.0);
-        assert_eq!(beats.hold_at(120.0), Some(4.0));
-        assert_eq!(beats.hold_at(60.0), Some(8.0));
-        assert_eq!(step("plain", Some(3.0)).hold_at(120.0), Some(3.0));
-    }
-
-    #[test]
     fn a_sequence_without_a_graph_saves_without_one() {
         let encoded = serde_json::to_value(Sequence::new("s", vec![step("a", Some(1.0))], Ending::Loop)).unwrap();
         assert!(encoded.get("graph").is_none());
-        assert!(encoded["steps"][0].get("hold_beats").is_none());
     }
 
     #[test]

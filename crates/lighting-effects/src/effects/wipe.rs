@@ -75,7 +75,7 @@ mod tests {
     use crate::axis::Axis;
 
     fn ctx_at(time_seconds: f64) -> RenderContext {
-        RenderContext { total_pixels: 11, time_seconds, frame_index: 0, seed: 0, beat: 0.0 }
+        RenderContext { total_pixels: 11, time_seconds, frame_index: 0, seed: 0 }
     }
 
     fn wipe() -> Wipe {
@@ -147,7 +147,7 @@ mod tests {
         effect.softness = 0.0;
         let mut frame = Frame::black(20);
         // A quarter into the cycle: the bottom of each bar is lit, the top is not.
-        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.25, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: 20, time_seconds: 0.25, frame_index: 0, seed: 0 }, &mut frame);
 
         for column in 0..4 {
             assert!(frame.get(column * 5).unwrap().r > 0, "column {column} should be lit at its foot");

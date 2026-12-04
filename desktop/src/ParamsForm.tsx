@@ -6,10 +6,8 @@ import {
   defaultParamsFor,
   effectLabel,
   effectsByCategory,
-  followsTempo,
   isHiddenParam,
   paramMetaFor,
-  tempoMove,
 } from "./effectDefaults";
 import EffectThumbnail from "./EffectThumbnail";
 
@@ -49,43 +47,6 @@ function fromHex(hex: string, w: number): ColorValue {
   };
 }
 
-
-const SYNC_CHOICES = [0, 0.5, 1, 2, 4, 8];
-
-function syncLabel(beats: number) {
-  if (beats === 0) return "Free";
-  if (beats === 0.5) return "½ beat";
-  if (beats === 1) return "1 beat";
-  if (beats === 4) return "1 bar";
-  if (beats === 8) return "2 bars";
-  return `${beats} beats`;
-}
-
-/// Holds a moving effect to the music: each move takes so many beats.
-function TempoField({ effect, sync, onChange }: { effect: string; sync: number; onChange: (beats: number) => void }) {
-  const choices = SYNC_CHOICES.includes(sync) ? SYNC_CHOICES : [...SYNC_CHOICES, sync].sort((a, b) => a - b);
-  return (
-    <div className="params-field tempo-field">
-      <div className="params-label-block">
-        <label>On the beat</label>
-        <p className="params-description">
-          {sync > 0
-            ? `${tempoMove(effect)} every ${syncLabel(sync).toLowerCase()}, landing on the beat. The tempo sets its speed.`
-            : "Free: it runs at its own speed. Pick a length to lock it to the tempo."}
-        </p>
-      </div>
-      <div className="params-control">
-        <div className="tempo-chips">
-          {choices.map((beats) => (
-            <button key={beats} type="button" className={beats === sync ? "tempo-chip on" : "tempo-chip"} onClick={() => onChange(beats)}>
-              {syncLabel(beats)}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 type LayerSpec = { effect: string; params: Record<string, unknown>; blend: string; opacity: number };
 
@@ -209,28 +170,17 @@ export default function ParamsForm({ effect, params, onChange, nodes }: Props) {
     }
   }
 
-  const sync = typeof params.sync === "number" ? params.sync : 0;
-  const tempo = followsTempo(effect);
-  // Held to the tempo, the effect's own speed no longer counts.
   // Settings added to an effect since a look was saved show at their default.
   const defaults = DEFAULT_PARAMS[effect] ?? {};
   const keys = [...Object.keys(params), ...Object.keys(defaults).filter((key) => !(key in params))].filter(
-    (key) => key !== "sync" && !isHiddenParam(effect, key, params, nodes),
+    (key) => !isHiddenParam(effect, key, params, nodes),
   );
-  if (keys.length === 0 && !tempo) {
+  if (keys.length === 0) {
     return <p className="hint">This effect has no parameters.</p>;
-  }
-
-  function setSync(beats: number) {
-    const next = { ...params };
-    if (beats > 0) next.sync = beats;
-    else delete next.sync;
-    onChange(next);
   }
 
   return (
     <div className="params-form">
-      {tempo && <TempoField effect={effect} sync={sync} onChange={setSync} />}
       {keys.map((key) => {
         const value = key in params ? params[key] : defaults[key];
         const meta = paramMetaFor(key);

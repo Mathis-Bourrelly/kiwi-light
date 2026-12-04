@@ -1,12 +1,13 @@
 mod bundle;
 mod cue;
 mod effect_spec;
+mod library;
 mod modulate;
 mod paint;
 #[cfg(test)]
 mod recipes;
+mod settle;
 mod straight;
-mod tempo_sync;
 mod preset;
 mod sequence;
 mod show;
@@ -18,7 +19,9 @@ mod trigger;
 pub use bundle::{read_bundle, unique_name, write_bundle, Bundle, BUNDLE_KIND, BUNDLE_VERSION};
 pub use cue::{Cue, Transition};
 pub use effect_spec::{build_effect, EffectSpec, EFFECT_NAMES};
-pub use preset::Preset;
+pub use library::resolve;
+pub use preset::{new_id, Preset};
+pub use settle::{settle_all, settle_sequence, settle_spec};
 pub use sequence::{Ending, Sequence, Step};
 pub use show::{load_show, save_show, Show, ShowError};
 pub use templates::{default_presets, tournament_cues};

@@ -5,7 +5,6 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect } from "../effectDefaults";
 import EffectThumbnail from "../EffectThumbnail";
 import ParamsForm from "../ParamsForm";
-import TempoBar from "../TempoBar";
 import { useLivePreview } from "../livePreview";
 import {
   Blend,
@@ -14,12 +13,12 @@ import {
   Color,
   compile,
   connect,
-  DEFAULT_CLIP_BEATS,
+  DEFAULT_CLIP_SECONDS,
   defaultData,
   displayName,
   EffectSpec,
   emptyGraph,
-  everyLabel,
+  secondsLabel,
   adapt,
   GNode,
   Graph,
@@ -63,7 +62,7 @@ import {
   WaveShape,
   Wire,
 } from "./graph";
-import Timeline, { PlayheadClock } from "./Timeline";
+import Timeline, { PlayheadClock, snap } from "./Timeline";
 import "./nodes.css";
 
 type Look = { name: string; effect: EffectSpec };
@@ -108,10 +107,9 @@ const BLENDS: { value: Blend; label: string; title: string }[] = [
   { value: "multiply", label: "Mask", title: "Keeps the bottom look only where the top one is lit: a white shape cuts it out" },
   { value: "cut", label: "Cut", title: "Punches a dark hole in the bottom look wherever the top one is lit" },
 ];
-const BEAT_EVERY = [0.25, 0.5, 1, 2, 4, 8].map((value) => ({ value, label: everyLabel(value) }));
-const MOD_EVERY = [0.5, 1, 2, 4, 8, 16, 32].map((value) => ({ value, label: everyLabel(value) }));
-const CLIP_LENGTHS = [4, 8, 16, 32, 64].map((value) => ({ value, label: everyLabel(value) }));
-const CLIP_FADES = [0, 0.5, 1, 2, 4, 8].map((value) => ({ value, label: value === 0 ? "Cut" : everyLabel(value) }));
+const MOD_EVERY = [0.25, 0.5, 1, 2, 4, 8, 16].map((value) => ({ value, label: secondsLabel(value) }));
+const CLIP_LENGTHS = [2, 4, 8, 15, 30, 60].map((value) => ({ value, label: secondsLabel(value) }));
+const CLIP_FADES = [0, 0.25, 0.5, 1, 2, 4].map((value) => ({ value, label: value === 0 ? "Cut" : secondsLabel(value) }));
 const SHAPES: { value: WaveShape; label: string }[] = [
   { value: "sine", label: "Sine" },
   { value: "triangle", label: "Triangle" },
@@ -210,8 +208,8 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
 }
 
 /// The Nodes window: a timeline of clips on top, the looks they play below,
-/// built from effects, mixes, beats and modifiers that drive any parameter
-/// on the tempo.
+/// built from effects, mixes and modifiers that drive any parameter over
+/// time.
 export default function NodeEditor() {
   const [sequences, setSequences] = useState<Sequence[]>([]);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
@@ -224,7 +222,7 @@ export default function NodeEditor() {
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [ghost, setGhost] = useState<{ item: LibItem; x: number; y: number } | null>(null);
-  const [dropHint, setDropHint] = useState<{ track: number; beat: number; length: number } | null>(null);
+  const [dropHint, setDropHint] = useState<{ track: number; time: number; length: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState<"saved" | "saving">("saved");
   const [timelineHeight, setTimelineHeight] = useState(() => Number(localStorage.getItem("kiwi.nodes.timeline")) || 220);
@@ -233,7 +231,6 @@ export default function NodeEditor() {
   const [looks, setLooks] = useState<Look[]>([]);
   const [filter, setFilter] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
-  const [bpm, setBpm] = useState(120);
   const [presetName, setPresetName] = useState("");
   const [menu, setMenu] = useState<Menu | null>(null);
   const [menuFilter, setMenuFilter] = useState("");
@@ -291,12 +288,7 @@ export default function NodeEditor() {
     loadLibrary();
 
     const timer = window.setInterval(async () => {
-      const [s, tempo] = await Promise.all([
-        invoke<Status>("get_sequence_status"),
-        invoke<{ bpm: number; beat: number }>("get_tempo"),
-      ]);
-      setStatus(s);
-      setBpm(tempo.bpm);
+      setStatus(await invoke<Status>("get_sequence_status"));
     }, 250);
     const unlisten = [
       listen(SEQUENCES_CHANGED, async () => {
@@ -512,14 +504,14 @@ export default function NodeEditor() {
 
   // -------------------------------------------------------------- timeline
 
-  /// The beat under the pointer on a timeline lane, snapped to the beat.
+  /// The time under the pointer on a timeline lane, snapped to half seconds.
   function laneAt(clientX: number, clientY: number) {
     const lane = (document.elementFromPoint(clientX, clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-lane]");
     const current = state.current.graph;
     if (!lane || !current) return null;
     const box = lane.getBoundingClientRect();
-    const beat = Math.max(0, Math.round((clientX - box.left) / current.timeline.pxPerBeat));
-    return { track: Number(lane.dataset.lane), beat };
+    const time = Math.max(0, snap((clientX - box.left) / current.timeline.pxPerSecond, false));
+    return { track: Number(lane.dataset.lane), time };
   }
 
   function clipAt(clientX: number, clientY: number) {
@@ -540,14 +532,14 @@ export default function NodeEditor() {
     }
     const lane = laneAt(clientX, clientY);
     if (!lane) return null;
-    const clip: Clip = { id: newId(), track: lane.track, start: lane.beat, length: DEFAULT_CLIP_BEATS, node: nodeId, fade: 0 };
+    const clip: Clip = { id: newId(), track: lane.track, start: lane.time, length: DEFAULT_CLIP_SECONDS, node: nodeId, fade: 0 };
     setSelection({ kind: "clip", id: clip.id });
     return { ...graphNow, timeline: { ...graphNow.timeline, clips: [...graphNow.timeline.clips, clip] } };
   }
 
   function updateDropHint(clientX: number, clientY: number) {
     const lane = clipAt(clientX, clientY) ? null : laneAt(clientX, clientY);
-    setDropHint(lane ? { ...lane, length: DEFAULT_CLIP_BEATS } : null);
+    setDropHint(lane ? { ...lane, length: DEFAULT_CLIP_SECONDS } : null);
   }
 
   // ---------------------------------------------------------------- canvas
@@ -788,13 +780,12 @@ export default function NodeEditor() {
       build: (x, y) => single(defaultData(kind), x, y),
     });
     const combine = [
-      item("mix", "Mix", "Puts one look over another: Add, Lighten, Over or Mask"),
-      item("beat", "Beat", "Makes a look hit on the tempo: flashes, pumps or breathes"),
+      item("mix", "Mix", "Puts one look over another: Add, Lighten, Over, Mask or Cut"),
     ];
     const modifiers = [
-      item("alternate", "Alternate", "Switches a parameter between values every few beats: fast/slow, red/blue"),
-      item("random", "Random", "A new random number or colour every few beats"),
-      item("wave", "Wave", "Swings a number between two values over a few beats"),
+      item("alternate", "Alternate", "Switches a parameter between values every few seconds: fast/slow, red/blue"),
+      item("random", "Random", "A new random number or colour every few seconds"),
+      item("wave", "Wave", "Swings a number between two values over a few seconds"),
     ];
     const presets: LibItem[] = looks.map((look, i) => ({
       key: `preset-${i}`,
@@ -884,7 +875,7 @@ export default function NodeEditor() {
   /// Plays a look at the end of the first track.
   function appendClip(g: Graph, nodeId: string): Graph {
     const start = Math.max(0, ...g.timeline.clips.filter((c) => c.track === 0).map(clipEnd));
-    const clip: Clip = { id: newId(), track: 0, start, length: DEFAULT_CLIP_BEATS, node: nodeId, fade: 0 };
+    const clip: Clip = { id: newId(), track: 0, start, length: DEFAULT_CLIP_SECONDS, node: nodeId, fade: 0 };
     setSelection({ kind: "clip", id: clip.id });
     return { ...g, timeline: { ...g.timeline, clips: [...g.timeline.clips, clip] } };
   }
@@ -952,8 +943,8 @@ export default function NodeEditor() {
     if (!isRunning || !compiled || status?.step == null || status.elapsed_seconds == null) return null;
     const segment = compiled.segments[status.step];
     if (!segment) return null;
-    return { beat: segment.start + (status.elapsed_seconds * bpm) / 60, at: performance.now(), bpm };
-  }, [status, isRunning, compiled, bpm]);
+    return { time: segment.start + status.elapsed_seconds, at: performance.now() };
+  }, [status, isRunning, compiled]);
 
   const specCache = useMemo(() => new Map<string, EffectSpec>(), [graph]);
   function specOf(id: string): EffectSpec | null {
@@ -966,17 +957,14 @@ export default function NodeEditor() {
     const d = n.data;
     switch (d.kind) {
       case "effect": {
-        const label = effectLabel(d.effect) === d.name ? "" : effectLabel(d.effect);
-        const sync = typeof d.params.sync === "number" && d.params.sync > 0 ? `♩ ${everyLabel(d.params.sync)}` : "";
-        return [label, sync].filter(Boolean).join(" · ");
+        return effectLabel(d.effect) === d.name ? "" : effectLabel(d.effect);
       }
       case "mix":
         return `${BLENDS.find((b) => b.value === d.blend)?.label} · ${Math.round(d.opacity * 100)}%`;
-      case "beat":
       case "alternate":
       case "random":
       case "wave":
-        return `every ${everyLabel(d.every)}`;
+        return `every ${secondsLabel(d.every)}`;
     }
   }
 
@@ -1177,7 +1165,6 @@ export default function NodeEditor() {
       sections.push({
         title: "Send it into",
         items: [
-          { key: "beat", label: "Beat", detail: "hits on the tempo", kind: "beat", run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
           { key: "mix-base", label: "Mix · bottom", detail: "another look goes on top", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "base") },
           { key: "mix-top", label: "Mix · top", detail: "goes on top of another look", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "top") },
           { key: "timeline", label: "The timeline", detail: "a clip at the end of track 1", run: () => finish(appendClip(g, m.node)) },
@@ -1229,7 +1216,6 @@ export default function NodeEditor() {
         title: "Combine",
         items: [
           { key: "mix", label: "Mix", detail: "two looks together", kind: "mix" as NodeKind, run: () => create(single(defaultData("mix"), spot.x, spot.y), "look") },
-          { key: "beat", label: "Beat", detail: "a look on the tempo", kind: "beat" as NodeKind, run: () => create(single(defaultData("beat"), spot.x, spot.y), "look") },
         ],
       };
       const presets = {
@@ -1244,12 +1230,12 @@ export default function NodeEditor() {
       };
       const param = portsOf(from, g, null).inputs.find((p) => p.id === m.port);
       const drive = {
-        title: "Or change its colour on the beat",
+        title: "Or change its colour over time",
         items: param?.accepts
           ? (["random", "alternate"] as NodeKind[]).map<MenuItem>((kind) => ({
               key: `drive-${kind}`,
               label: kind === "random" ? "Random colour" : "Alternate colours",
-              detail: kind === "random" ? "a new colour every few beats" : "colours in turn",
+              detail: kind === "random" ? "a new colour every few seconds" : "colours in turn",
               kind,
               run: () => {
                 const data = adapt(defaultData(kind), from, m.port, "color");
@@ -1268,8 +1254,8 @@ export default function NodeEditor() {
       const param = portsOf(from, g, "any").inputs.find((p) => p.id === m.port);
       const valueType: ValueType = param?.valueType ?? "number";
       const kinds: { kind: NodeKind; label: string; detail: string }[] = [
-        { kind: "alternate", label: "Alternate", detail: "values in turn, every few beats" },
-        { kind: "random", label: "Random", detail: valueType === "color" ? "a new colour every few beats" : "a new value every few beats" },
+        { kind: "alternate", label: "Alternate", detail: "values in turn, every few seconds" },
+        { kind: "random", label: "Random", detail: valueType === "color" ? "a new colour every few seconds" : "a new value every few seconds" },
         ...(valueType === "number" ? [{ kind: "wave" as NodeKind, label: "Wave", detail: "swings smoothly between two values" }] : []),
       ];
       sections.push({
@@ -1570,8 +1556,7 @@ export default function NodeEditor() {
           <span className="ne-node-accent" />
           <span>Clip</span>
           <span className="ne-node-sub">
-            track {clip.track + 1} · bar {Math.floor(clip.start / 4) + 1}
-            {clip.start % 4 ? ` beat ${(clip.start % 4) + 1}` : ""}
+            track {clip.track + 1} · at {secondsLabel(clip.start)}
           </span>
         </div>
         {spec && (
@@ -1589,7 +1574,7 @@ export default function NodeEditor() {
         )}
         <div className="ne-section-title">Length</div>
         <Chips options={CLIP_LENGTHS} value={clip.length} onChange={(length) => patchClip(clip.id, { length, fade: Math.min(clip.fade, length) })} />
-        <NumberField label="Beats" value={clip.length} onChange={(length) => length > 0 && patchClip(clip.id, { length })} />
+        <NumberField label="Seconds" value={clip.length} onChange={(length) => length > 0 && patchClip(clip.id, { length })} />
         <div className="ne-section-title">Comes in</div>
         <Chips options={CLIP_FADES} value={clip.fade} onChange={(fade) => patchClip(clip.id, { fade: Math.min(fade, clip.length) })} />
         <div className="ne-row ne-node-actions">
@@ -1634,9 +1619,9 @@ export default function NodeEditor() {
             <li>Gradient, Noise, Plasma, Color Noise and Fade take whole looks in place of their two colours, and fade between them.</li>
             <li>Mix lays a Top look on a Bottom one: Add, Lighten, Over, Mask, or Cut to punch a hole.</li>
             <li>Clips on several tracks at the same time play stacked.</li>
-            <li>Build looks below: Mix and Beat combine them. Drag a look's output onto a clip to make it play there.</li>
-            <li>Modifiers change a parameter on the beat: drag from a modifier onto a look node and let go on the parameter.</li>
-            <li>Delete removes · Ctrl+D duplicates · F fits the view · Alt-click cuts a wire · T taps the tempo.</li>
+            <li>Build looks below: Mix combines them. Drag a look's output onto a clip to make it play there.</li>
+            <li>Modifiers change a parameter over time: drag from a modifier onto a look node and let go on the parameter.</li>
+            <li>Delete removes · Ctrl+D duplicates · F fits the view · Alt-click cuts a wire.</li>
           </ul>
         </div>
       );
@@ -1727,16 +1712,6 @@ export default function NodeEditor() {
           </>
         )}
 
-        {d.kind === "beat" && (
-          <>
-            <div className="ne-section-title">Hits every</div>
-            <Chips options={BEAT_EVERY} value={d.every} onChange={(every) => patchData(n.id, { every })} />
-            <Slider label="Decay" value={d.decay} onChange={(decay) => patchData(n.id, { decay })} />
-            <Slider label="Floor" value={d.floor} onChange={(floor) => patchData(n.id, { floor })} />
-            <p className="ne-hint">Short decay is a strobe on the beat, long decay a pump. Floor keeps the look glowing between hits.</p>
-          </>
-        )}
-
         {isModifier(d.kind) && renderModifierInspector(n)}
 
         {isLook(d.kind) && (
@@ -1798,7 +1773,6 @@ export default function NodeEditor() {
               ▶ Play
             </button>
           )}
-          <TempoBar />
         </div>
       </header>
 

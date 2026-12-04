@@ -1,7 +1,7 @@
 use lighting_core::{GridCell, Pixel};
 use lighting_effects::{
     Axis, Blend, Layer, Layers, Shape, ShapeKind, Track,
-    Alternate, Aurora, BarChase, Beam, Beat, Bounce, CenterOut, Charge, Chase, Checker, Circle, Comet, Direction, Easing,
+    Alternate, Aurora, BarChase, Beam, Bounce, CenterOut, Charge, Chase, Checker, Circle, Comet, Direction, Easing,
     Effect, Equalizer,
     Fade, Fire, Fireworks, Flash, Glitch, Gradient, Lava, Leaves, Lightning, Matrix, Meter, Mirror, NoiseField, Orbit,
     Particles, Plasma, Projection,
@@ -213,7 +213,7 @@ const EMBER: Pixel = Pixel { r: 255, g: 110, b: 20, w: 10 };
 /// a `layers` effect that contains itself would recurse until the stack runs
 /// out and take the whole console down mid-show.
 ///
-/// Six rather than three since the node editor: a graph nests stacks and beat
+/// Six rather than three since the node editor: a graph nests stacks and
 /// modifiers inside each other, and every level is one more step here.
 const MAX_LAYER_DEPTH: usize = 6;
 /// How many layers one stack may hold. Every layer is a full render of the
@@ -255,11 +255,7 @@ pub(crate) fn build_effect_at(spec: &EffectSpec, grid: &[GridCell], depth: usize
     if crate::straight::draws_along_line(&spec.effect, &spec.params) {
         effect = crate::straight::Straight::wrap(effect, grid, num(&spec.params, "angle", 0.0));
     }
-    // `sync` holds any moving effect to the tempo: one move every so many beats.
-    match spec.params.get("sync").and_then(Value::as_f64) {
-        Some(beats) if beats > 0.0 => crate::tempo_sync::TempoSynced::wrap(effect, beats, &spec.effect),
-        _ => effect,
-    }
+    effect
 }
 
 fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Effect + Send> {
@@ -751,27 +747,8 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
             aspect: num(p, "aspect", 1.0),
             intensity: num(p, "intensity", 1.0),
         }),
-        // Not offered in the effect list: it has no look of its own and only
-        // makes sense with another one plugged in, which the node editor does.
-        "beat" => {
-            let look = p.get("look").cloned().unwrap_or(Value::Null);
-            let name = look.get("effect").and_then(Value::as_str).unwrap_or("solid").to_string();
-            let child = EffectSpec::new(name, look.get("params").cloned().unwrap_or(Value::Null));
-            // Past the nesting limit the look goes dark, as a stack's layers do.
-            let look = if depth >= MAX_LAYER_DEPTH {
-                build_effect_at(&EffectSpec::new("solid", serde_json::json!({ "intensity": 0.0 })), grid, depth + 1)
-            } else {
-                build_effect_at(&child, grid, depth + 1)
-            };
-            Box::new(Beat {
-                look,
-                every: num(p, "every", 1.0) as f64,
-                decay: num(p, "decay", 0.5),
-                floor: num(p, "floor", 0.0),
-            })
-        }
-        // A look whose parameters follow the beat: built by the node
-        // editor's modifiers, like `beat`, so not in the effect list.
+        // A look whose parameters move over time: built by the node
+        // editor's modifiers, so not in the effect list.
         "modulate" => {
             let look = p.get("look").cloned().unwrap_or(Value::Null);
             let name = look.get("effect").and_then(Value::as_str).unwrap_or("solid").to_string();
@@ -849,7 +826,7 @@ mod tests {
     fn render(spec: &EffectSpec, time_seconds: f64, pixels: usize) -> Frame {
         let mut effect = build_effect(spec, &grid());
         let mut frame = Frame::black(pixels);
-        let ctx = RenderContext { total_pixels: pixels, time_seconds, frame_index: 0, seed: 0, beat: 0.0 };
+        let ctx = RenderContext { total_pixels: pixels, time_seconds, frame_index: 0, seed: 0 };
         effect.render(&ctx, &mut frame);
         frame
     }

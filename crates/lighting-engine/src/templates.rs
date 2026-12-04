@@ -301,7 +301,7 @@ mod tests {
             let mut effect = build_effect(&preset.effect, &grid);
             let mut lit = false;
 
-            // Several moments, because some of them are dark between beats:
+            // Several moments, because some of them are dark between flashes:
             // a strobe, a lightning strike or a wipe is legitimately black at
             // the instant it is sampled.
             for step in 0..12 {
@@ -310,7 +310,6 @@ mod tests {
                     time_seconds: step as f64 * 0.37,
                     frame_index: step,
                     seed: 0x5EED,
-                    beat: step as f64 * 0.74,
                 };
                 let mut frame = Frame::black(grid.len());
                 effect.render(&ctx, &mut frame);

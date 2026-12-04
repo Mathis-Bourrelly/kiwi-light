@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use lighting_core::{Frame, GridCell, Pixel};
@@ -5,6 +6,7 @@ use lighting_effects::{lerp_pixel, Effect, RenderContext};
 
 use crate::cue::{Cue, Transition};
 use crate::effect_spec::{build_effect, EffectSpec};
+use crate::library::resolve;
 use crate::sequence::{Ending, Sequence};
 
 struct ActiveEffect {
@@ -13,82 +15,11 @@ struct ActiveEffect {
 }
 
 impl ActiveEffect {
-    fn render(&mut self, total_pixels: usize, seed: u64, beat: f64) -> Frame {
-        let ctx = RenderContext { total_pixels, time_seconds: self.started.elapsed().as_secs_f64(), frame_index: 0, seed, beat };
+    fn render(&mut self, total_pixels: usize, seed: u64) -> Frame {
+        let ctx = RenderContext { total_pixels, time_seconds: self.started.elapsed().as_secs_f64(), frame_index: 0, seed };
         let mut frame = Frame::black(total_pixels);
         self.effect.render(&ctx, &mut frame);
         frame
-    }
-}
-
-/// The show's tempo: how many beats a minute, and when beat 0 fell. Every
-/// effect reads its beat count from here, so they all hit together.
-pub struct Tempo {
-    bpm: f64,
-    origin: Instant,
-    /// Recent taps of the tap-tempo button, oldest first.
-    taps: Vec<Instant>,
-}
-
-pub const MIN_BPM: f64 = 30.0;
-pub const MAX_BPM: f64 = 300.0;
-/// A gap longer than this between two taps starts a new count rather than
-/// reading as a very slow tempo.
-const TAP_RESET_SECONDS: f64 = 2.0;
-/// How many taps the tempo is averaged over.
-const TAP_WINDOW: usize = 8;
-
-impl Tempo {
-    fn new() -> Self {
-        Self { bpm: 120.0, origin: Instant::now(), taps: Vec::new() }
-    }
-
-    fn beat_at(&self, at: Instant) -> f64 {
-        at.saturating_duration_since(self.origin).as_secs_f64() * self.bpm / 60.0
-    }
-
-    /// Changes the tempo without jumping the beat count, so a look following
-    /// the beat speeds up or slows down instead of skipping.
-    fn set_bpm(&mut self, bpm: f64) {
-        let bpm = if bpm.is_finite() { bpm.clamp(MIN_BPM, MAX_BPM) } else { self.bpm };
-        let now = Instant::now();
-        let beat = self.beat_at(now);
-        self.bpm = bpm;
-        self.origin = now.checked_sub(Duration::from_secs_f64(beat * 60.0 / bpm)).unwrap_or(now);
-    }
-
-    /// One press of TAP. From the second press on the tempo follows the
-    /// average gap, and the press itself becomes a beat, so the lights land
-    /// on the kick the operator is tapping along to.
-    fn tap(&mut self, at: Instant) {
-        if let Some(last) = self.taps.last() {
-            if at.saturating_duration_since(*last).as_secs_f64() > TAP_RESET_SECONDS {
-                self.taps.clear();
-            }
-        }
-        self.taps.push(at);
-        if self.taps.len() > TAP_WINDOW {
-            self.taps.remove(0);
-        }
-        if self.taps.len() >= 2 {
-            let span = self.taps.last().unwrap().saturating_duration_since(self.taps[0]).as_secs_f64();
-            let gap = span / (self.taps.len() - 1) as f64;
-            if gap > 0.0 {
-                self.bpm = (60.0 / gap).clamp(MIN_BPM, MAX_BPM);
-            }
-            self.origin = at;
-        }
-    }
-
-    /// Makes now beat one of a bar, for when the lights drifted off the music.
-    fn resync(&mut self, at: Instant) {
-        self.origin = at;
-    }
-
-    /// When the most recent beat fell.
-    fn last_beat(&self, at: Instant) -> Instant {
-        let beat = self.beat_at(at).floor();
-        self.origin + Duration::from_secs_f64(beat * 60.0 / self.bpm)
     }
 }
 
@@ -126,14 +57,48 @@ pub struct Timeline {
     /// manual cue stack.
     running: Option<RunningSequence>,
     seed: u64,
-    tempo: Tempo,
+    /// The show's library, for what cues and looks point at: looks by id,
+    /// sequences by name. Copied in by the engine whenever either changes.
+    looks: HashMap<String, EffectSpec>,
+    sequences: Vec<Sequence>,
 }
 
 impl Timeline {
     pub fn new(cues: Vec<Cue>, grid: Vec<GridCell>, seed: u64) -> Self {
         assert!(!cues.is_empty(), "a timeline needs at least one cue");
         let active = ActiveEffect { effect: build_effect(&cues[0].effect, &grid), started: Instant::now() };
-        Self { cues, current_index: 0, active, transition: None, grid, previewing: None, running: None, seed, tempo: Tempo::new() }
+        Self {
+            cues,
+            current_index: 0,
+            active,
+            transition: None,
+            grid,
+            previewing: None,
+            running: None,
+            seed,
+            looks: HashMap::new(),
+            sequences: Vec::new(),
+        }
+    }
+
+    /// Takes in the show's looks and sequences, so a cue or a look that links
+    /// to one plays what it is now rather than what it was when linked.
+    pub fn set_library(&mut self, looks: impl IntoIterator<Item = (String, EffectSpec)>, sequences: Vec<Sequence>) {
+        self.looks = looks.into_iter().collect();
+        self.sequences = sequences;
+    }
+
+    /// Builds an effect, following the links to looks in the library.
+    fn build(&self, spec: &EffectSpec) -> Box<dyn Effect + Send> {
+        build_effect(&resolve(spec, &self.looks), &self.grid)
+    }
+
+    /// What a cue puts up when it plays a look: the look it links to, or its own.
+    fn cue_look(cue: &Cue) -> EffectSpec {
+        match &cue.look {
+            Some(id) => EffectSpec::new("look", serde_json::json!({ "id": id })),
+            None => cue.effect.clone(),
+        }
     }
 
     /// Adopts a new rig layout — bars added, removed, moved or stacked. The
@@ -151,9 +116,9 @@ impl Timeline {
         // would make moving a bar yank a running show back to its cue stack.
         let spec = match self.running.as_ref().and_then(|run| run.sequence.steps.get(run.step)) {
             Some(step) => step.cue.effect.clone(),
-            None => self.cues[self.current_index].effect.clone(),
+            None => Self::cue_look(&self.cues[self.current_index]),
         };
-        self.active = ActiveEffect { effect: build_effect(&spec, &self.grid), started };
+        self.active = ActiveEffect { effect: self.build(&spec), started };
         self.transition = None;
         self.previewing = None;
     }
@@ -178,7 +143,7 @@ impl Timeline {
     /// place the active effect is ever replaced, so cues, sequence steps and
     /// previews all come in the same way.
     fn engage(&mut self, spec: &EffectSpec, transition: Transition) {
-        let next_active = ActiveEffect { effect: build_effect(spec, &self.grid), started: Instant::now() };
+        let next_active = ActiveEffect { effect: self.build(spec), started: Instant::now() };
 
         match transition {
             Transition::Cut => {
@@ -193,18 +158,28 @@ impl Timeline {
         self.previewing = None;
     }
 
+    /// Plays a cue: its sequence from the top, coming in on the cue's
+    /// transition, or its look.
     fn engage_cue(&mut self, index: usize) {
         let Some(cue) = self.cues.get(index).cloned() else { return };
         self.current_index = index;
-        self.engage(&cue.effect, cue.transition);
+        if let Some(name) = &cue.sequence {
+            if let Some(sequence) = self.sequences.iter().find(|s| s.name.eq_ignore_ascii_case(name)).cloned() {
+                self.start_sequence(sequence, Some(cue.transition));
+            }
+            return;
+        }
+        self.engage(&Self::cue_look(&cue), cue.transition);
     }
 
     /// A deliberate jump to a cue. It stops whatever sequence was playing: the
     /// operator's hand always wins over an automated show, which is the whole
-    /// point of having a GO button during a tournament.
+    /// point of having a GO button during a tournament. A cue that plays a
+    /// sequence starts it again, even if it was the last one pressed.
     pub fn go_to(&mut self, index: usize) {
         self.running = None;
-        if index >= self.cues.len() || index == self.current_index {
+        let Some(cue) = self.cues.get(index) else { return };
+        if index == self.current_index && cue.sequence.is_none() {
             return;
         }
         self.engage_cue(index);
@@ -229,15 +204,18 @@ impl Timeline {
     /// would be nothing to show, and a running-but-blank sequence would only
     /// block the cue stack.
     pub fn play_sequence(&mut self, sequence: Sequence) -> bool {
+        self.start_sequence(sequence, None)
+    }
+
+    /// Starts a sequence; `entrance`, when given, is how its first look comes
+    /// in instead of the step's own transition — the fade of the cue that fired it.
+    fn start_sequence(&mut self, sequence: Sequence, entrance: Option<Transition>) -> bool {
         if sequence.steps.is_empty() {
             return false;
         }
-        // A show counted in beats starts on the beat that just fell, so its
-        // changes land on the music's beats rather than wherever Play was hit.
         let now = Instant::now();
-        let entered = if sequence.steps[0].hold_beats.is_some() { self.tempo.last_beat(now) } else { now };
-        self.running = Some(RunningSequence { sequence, step: 0, entered, started: entered });
-        self.enter_step(0, entered);
+        self.running = Some(RunningSequence { sequence, step: 0, entered: now, started: now });
+        self.enter_step_with(0, now, entrance);
         true
     }
 
@@ -258,8 +236,7 @@ impl Timeline {
         let limit = self.running.as_ref().map(|run| run.sequence.steps.len()).unwrap_or(0);
         for _ in 0..limit {
             let Some(run) = self.running.as_ref() else { return };
-            let bpm = self.tempo.bpm;
-            let Some(hold) = run.sequence.steps.get(run.step).and_then(|step| step.hold_at(bpm)) else { return };
+            let Some(hold) = run.sequence.steps.get(run.step).and_then(|step| step.hold()) else { return };
             let due = run.entered + Duration::from_secs_f64(hold);
             let now = Instant::now();
             if now < due {
@@ -281,7 +258,7 @@ impl Timeline {
         self.running
             .as_ref()
             .and_then(|run| run.sequence.steps.get(run.step))
-            .map(|step| step.hold_at(self.tempo.bpm).is_none())
+            .map(|step| step.hold().is_none())
             .unwrap_or(false)
     }
 
@@ -301,7 +278,7 @@ impl Timeline {
     /// (`None` for a step waiting on a GO) — enough to draw a progress bar.
     pub fn running_step_progress(&self) -> Option<(f64, Option<f64>)> {
         let run = self.running.as_ref()?;
-        let hold = run.sequence.steps.get(run.step).and_then(|step| step.hold_at(self.tempo.bpm));
+        let hold = run.sequence.steps.get(run.step).and_then(|step| step.hold());
         Some((Instant::now().saturating_duration_since(run.entered).as_secs_f64(), hold))
     }
 
@@ -333,18 +310,16 @@ impl Timeline {
     }
 
     fn enter_step(&mut self, index: usize, entered: Instant) {
+        self.enter_step_with(index, entered, None);
+    }
+
+    fn enter_step_with(&mut self, index: usize, entered: Instant, entrance: Option<Transition>) {
         let Some(run) = self.running.as_mut() else { return };
         let Some(step) = run.sequence.steps.get(index).cloned() else { return };
         run.step = index;
         run.entered = entered;
         let show_clock = run.sequence.show_clock.then_some(run.started);
-        let transition = match (step.cue.transition, step.fade_beats) {
-            (Transition::Fade { .. }, Some(beats)) if beats > 0.0 => {
-                Transition::Fade { duration_seconds: beats * 60.0 / self.tempo.bpm }
-            }
-            (transition, _) => transition,
-        };
-        self.engage(&step.cue.effect, transition);
+        self.engage(&step.cue.effect, entrance.unwrap_or(step.cue.transition));
         if let Some(started) = show_clock {
             self.active.started = started;
         }
@@ -364,7 +339,7 @@ impl Timeline {
             _ => Instant::now(),
         };
         self.running = None;
-        self.active = ActiveEffect { effect: build_effect(spec, &self.grid), started };
+        self.active = ActiveEffect { effect: self.build(spec), started };
         self.transition = None;
         self.previewing = Some(spec.effect.clone());
     }
@@ -380,8 +355,8 @@ impl Timeline {
             return false;
         }
         self.cues[index] = cue;
-        if index == self.current_index {
-            self.active = ActiveEffect { effect: build_effect(&self.cues[index].effect, &self.grid), started: Instant::now() };
+        if index == self.current_index && self.cues[index].sequence.is_none() {
+            self.active = ActiveEffect { effect: self.build(&Self::cue_look(&self.cues[index])), started: Instant::now() };
             self.transition = None;
             self.previewing = None;
         }
@@ -419,30 +394,8 @@ impl Timeline {
         true
     }
 
-    pub fn bpm(&self) -> f64 {
-        self.tempo.bpm
-    }
-
-    /// Beats counted since the tempo's beat 0, right now.
-    pub fn beat(&self) -> f64 {
-        self.tempo.beat_at(Instant::now())
-    }
-
-    pub fn set_bpm(&mut self, bpm: f64) {
-        self.tempo.set_bpm(bpm);
-    }
-
-    pub fn tap_tempo(&mut self) {
-        self.tempo.tap(Instant::now());
-    }
-
-    pub fn resync_beat(&mut self) {
-        self.tempo.resync(Instant::now());
-    }
-
     pub fn render_frame(&mut self) -> Frame {
-        let beat = self.tempo.beat_at(Instant::now());
-        let to_frame = self.active.render(self.grid.len(), self.seed, beat);
+        let to_frame = self.active.render(self.grid.len(), self.seed);
 
         let Some(transition) = &mut self.transition else {
             return to_frame;
@@ -454,7 +407,7 @@ impl Timeline {
             return to_frame;
         }
 
-        let from_frame = transition.from.render(self.grid.len(), self.seed, beat);
+        let from_frame = transition.from.render(self.grid.len(), self.seed);
         let t = (elapsed / transition.duration_seconds) as f32;
         blend(&from_frame, &to_frame, t)
     }
@@ -719,63 +672,6 @@ mod tests {
         timeline.tick();
         assert_eq!(timeline.running_step(), Some(1));
         assert_eq!(timeline.active.started, started);
-    }
-
-    #[test]
-    fn a_fade_in_beats_lasts_its_beats_at_the_tempo() {
-        let mut timeline = timeline_with_two_cues();
-        timeline.set_bpm(120.0);
-        let mut sequence = red_green(Ending::HoldLast, Some(60.0));
-        sequence.steps[0].cue.transition = Transition::Fade { duration_seconds: 9.0 };
-        sequence.steps[0].fade_beats = Some(2.0);
-        timeline.play_sequence(sequence);
-        let fade = timeline.transition.as_ref().map(|t| t.duration_seconds);
-        assert_eq!(fade, Some(1.0));
-    }
-
-    #[test]
-    fn tapping_sets_the_tempo_from_the_gaps() {
-        let mut tempo = Tempo::new();
-        let start = Instant::now();
-        for i in 0..4 {
-            tempo.tap(start + Duration::from_millis(500 * i));
-        }
-        assert!((tempo.bpm - 120.0).abs() < 0.01, "bpm was {}", tempo.bpm);
-        assert!(tempo.beat_at(start + Duration::from_millis(1500)).abs() < 1e-9, "the last tap is a beat");
-    }
-
-    #[test]
-    fn a_long_pause_between_taps_starts_a_new_count() {
-        let mut tempo = Tempo::new();
-        let start = Instant::now();
-        tempo.tap(start);
-        tempo.tap(start + Duration::from_millis(400));
-        tempo.tap(start + Duration::from_secs(10));
-        tempo.tap(start + Duration::from_secs(10) + Duration::from_millis(600));
-        assert!((tempo.bpm - 100.0).abs() < 0.01, "bpm was {}", tempo.bpm);
-    }
-
-    #[test]
-    fn changing_the_tempo_keeps_the_beat_count() {
-        let mut tempo = Tempo::new();
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        let before = tempo.beat_at(Instant::now());
-        tempo.set_bpm(60.0);
-        let after = tempo.beat_at(Instant::now());
-        assert!((after - before).abs() < 0.02, "{before} -> {after}");
-        tempo.set_bpm(10_000.0);
-        assert_eq!(tempo.bpm, MAX_BPM);
-    }
-
-    #[test]
-    fn a_step_in_beats_lasts_its_beats_at_the_tempo() {
-        let mut timeline = timeline_with_two_cues();
-        timeline.set_bpm(240.0);
-        let mut sequence = red_green(Ending::HoldLast, None);
-        sequence.steps[0].hold_beats = Some(1.0);
-        timeline.play_sequence(sequence);
-        let (_, hold) = timeline.running_step_progress().unwrap();
-        assert_eq!(hold, Some(0.25));
     }
 
     #[test]

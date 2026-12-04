@@ -1,7 +1,6 @@
 mod alternate;
 mod aurora;
 mod bar_chase;
-mod beat;
 mod beam;
 mod bounce;
 mod center_out;
@@ -47,7 +46,6 @@ mod wipe;
 pub use alternate::Alternate;
 pub use aurora::Aurora;
 pub use bar_chase::BarChase;
-pub use beat::Beat;
 pub use beam::Beam;
 pub use bounce::Bounce;
 pub use center_out::CenterOut;

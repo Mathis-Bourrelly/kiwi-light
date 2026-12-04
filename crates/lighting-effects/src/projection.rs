@@ -66,7 +66,7 @@ mod tests {
     }
 
     fn ctx(total_pixels: usize) -> RenderContext {
-        RenderContext { total_pixels, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }
+        RenderContext { total_pixels, time_seconds: 0.0, frame_index: 0, seed: 0 }
     }
 
     #[test]

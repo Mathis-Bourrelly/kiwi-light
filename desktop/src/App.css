@@ -2274,12 +2274,6 @@ body.dragging-look * {
   user-select: none;
 }
 
-/* The tempo in the console toolbar: same control as in the Nodes window. */
-.toolbar .tempo-bar input.tempo-bpm {
-  width: 56px;
-  padding: 2px 6px;
-}
-
 .nodes-open {
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2306,32 +2300,4 @@ body.dragging-look * {
   width: 56px;
   height: 22px;
   flex: none;
-}
-
-/* Holding a moving effect to the tempo */
-.tempo-field .params-description {
-  max-width: 34em;
-}
-
-.tempo-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.tempo-chip {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-input);
-  color: var(--fg);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.tempo-chip.on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #111;
-  font-weight: 600;
 }

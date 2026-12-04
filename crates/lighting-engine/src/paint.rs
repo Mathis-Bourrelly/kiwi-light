@@ -75,7 +75,7 @@ mod tests {
         let grid = Rig::uniform(1, pixels).logical_grid();
         let mut effect = build_effect(spec, &grid);
         let mut frame = Frame::black(pixels);
-        effect.render(&RenderContext { total_pixels: pixels, time_seconds: 0.0, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: pixels, time_seconds: 0.0, frame_index: 0, seed: 0 }, &mut frame);
         frame
     }
 
@@ -191,7 +191,7 @@ mod between_tests {
         let grid = Rig::uniform(1, pixels).logical_grid();
         let mut effect = build_effect(spec, &grid);
         let mut frame = Frame::black(pixels);
-        effect.render(&RenderContext { total_pixels: pixels, time_seconds: 0.3, frame_index: 0, seed: 0, beat: 0.0 }, &mut frame);
+        effect.render(&RenderContext { total_pixels: pixels, time_seconds: 0.3, frame_index: 0, seed: 0 }, &mut frame);
         frame
     }
 
