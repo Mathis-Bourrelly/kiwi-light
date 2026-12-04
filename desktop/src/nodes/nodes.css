@@ -1457,7 +1457,7 @@ body.ne-grabbing * {
   white-space: nowrap;
 }
 
-/* Duplicate and delete, on the row: shown while the pointer is over it. */
+/* Delete, on the row: shown while the pointer is over it. */
 .ne-root .ne-doc-action {
   flex: none;
   width: 20px;

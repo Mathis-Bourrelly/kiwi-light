@@ -2283,17 +2283,6 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
                 {item.thumb && <EffectThumbnail effect={item.thumb.effect} params={item.thumb.params ?? {}} />}
                 <span>{item.label}</span>
                 <button
-                  className="ne-doc-action"
-                  title={`Duplicate the look "${item.label}"`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    duplicateLook(item.key.slice("look-".length));
-                  }}
-                >
-                  ⧉
-                </button>
-                <button
                   className="ne-doc-action remove"
                   title={`Delete the look "${item.label}"`}
                   onPointerDown={(e) => e.stopPropagation()}
