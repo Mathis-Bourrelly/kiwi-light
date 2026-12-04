@@ -130,6 +130,19 @@ const SHAPES: { value: WaveShape; label: string }[] = [
   { value: "ramp", label: "Ramp" },
   { value: "square", label: "Square" },
 ];
+/// Where a look's unsaved changes wait: one at a time, the open look's.
+const DRAFT_KEY = "kiwi.create.draft";
+type LookDraft = { id: string; name: string; graph: Graph };
+
+function readDraft(): LookDraft | null {
+  try {
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
+    return draft && typeof draft.id === "string" && draft.graph ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 
 function savedName(name: string) {
   return name.trim() || "Untitled";
@@ -256,6 +269,12 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   state.current = { graph, view, name, openIndex, lookId };
   const saveTimer = useRef<number | null>(null);
   const dirty = useRef(false);
+  /// A look saves only when asked (Save, Save as): until then its changes are
+  /// a draft, kept in storage so a page switch or a restart loses nothing.
+  const [lookChanged, setLookChanged] = useState(false);
+  const changed = useRef(false);
+  const draftTimer = useRef<number | null>(null);
+  const [saveAsName, setSaveAsName] = useState<string | null>(null);
 
   const preview = useLivePreview();
 
@@ -274,13 +293,16 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     return presets;
   }
 
-  function openLookNow(look: Look) {
+  function openLookNow(look: Look, draft?: LookDraft) {
     setSelection(null);
-    const next = separate(graphOfLook(look));
+    changed.current = Boolean(draft);
+    setLookChanged(Boolean(draft));
+    if (!draft) localStorage.removeItem(DRAFT_KEY);
+    const next = separate(draft ? migrate(structuredClone(draft.graph)) : graphOfLook(look));
     setOpenIndex(null);
     setLookId(look.id);
     state.current.lookId = look.id;
-    setName(look.name);
+    setName(draft ? draft.name : look.name);
     setGraph(next);
     setView(next.view);
     setConverted(false);
@@ -288,7 +310,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   }
 
   async function openLook(look: Look) {
-    await flush();
+    if (!(await leave())) return;
     openLookNow(look);
   }
 
@@ -318,7 +340,12 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
       const last = localStorage.getItem("kiwi.create.open") ?? "";
       const look = last.startsWith("look:") ? presets.find((p) => `look:${p.id}` === last) : undefined;
       const sequence = last.startsWith("sequence:") ? list.findIndex((s) => `sequence:${s.name}` === last) : -1;
-      if (look) openLookNow(look);
+      const draft = readDraft();
+      const drafted = draft && presets.find((p) => p.id === draft.id);
+      if (draft && drafted) {
+        openLookNow(drafted, draft);
+        if (drafted !== look) flash(`"${savedName(draft.name)}" has unsaved changes: Save or Save as to keep them`);
+      } else if (look) openLookNow(look);
       else if (sequence >= 0) openFrom(list, sequence);
       else if (list.length > 0) openFrom(list, 0);
       else if (presets.length > 0) openLookNow(presets[0]);
@@ -343,6 +370,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     return () => {
       window.clearInterval(timer);
       unlisten.forEach((p) => p.then((stop) => stop()));
+      writeDraft();
       flush();
     };
   }, []);
@@ -355,15 +383,8 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     if (!dirty.current) return;
     dirty.current = false;
     const { graph: g, view: v, name: n, openIndex: index, lookId: id } = state.current;
-    if (g && id) {
-      const look: Look = { id, name: savedName(n), effect: compileLook(g).effect, graph: { ...g, view: v } };
-      await invoke("save_look", { ...look });
-      setShowLooks((list) => list.map((l) => (l.id === id ? look : l)));
-      setSaving("saved");
-      emit(PRESETS_CHANGED);
-      return;
-    }
-    if (!g || index === null) return;
+    // Sequences save by themselves; a look only on Save or Save as.
+    if (id || !g || index === null) return;
     const compiled = compile(g);
     const sequence: Sequence = {
       name: savedName(n),
@@ -379,7 +400,96 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     emit(SEQUENCES_CHANGED);
   }
 
+  // ----------------------------------------------------------- look saving
+
+  function writeDraft() {
+    if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    const { graph: g, view: v, name: n, lookId: id } = state.current;
+    if (id && g && changed.current) localStorage.setItem(DRAFT_KEY, JSON.stringify({ id, name: n, graph: { ...g, view: v } }));
+  }
+
+  function forgetDraft() {
+    if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    changed.current = false;
+    setLookChanged(false);
+    localStorage.removeItem(DRAFT_KEY);
+  }
+
+  /// Save: the look as it is now replaces the saved one; cues and
+  /// sequences linked to it change with it.
+  async function saveLook() {
+    const { graph: g, view: v, name: n, lookId: id } = state.current;
+    if (!g || !id) return;
+    const look: Look = { id, name: savedName(n), effect: compileLook(g).effect, graph: { ...g, view: v } };
+    await invoke("save_look", { ...look });
+    setShowLooks((list) => list.map((l) => (l.id === id ? look : l)));
+    forgetDraft();
+    emit(PRESETS_CHANGED);
+    flash(`Saved "${look.name}"`);
+  }
+
+  /// Save as: the look as it is now becomes a new look under another name,
+  /// and opens; the saved one stays as it was.
+  async function saveLookAs(newName: string) {
+    setSaveAsName(null);
+    const { graph: g, view: v } = state.current;
+    if (!g) return;
+    const named = newName.trim() || freshName(showLooks, "Look");
+    const id = await invoke<string>("save_look", { id: "", name: named, effect: compileLook(g).effect, graph: { ...g, view: v } });
+    forgetDraft();
+    const presets = await loadLibrary();
+    emit(PRESETS_CHANGED);
+    const look = presets.find((p) => p.id === id);
+    if (look) openLookNow(look);
+    flash(`Saved as "${named}"`);
+  }
+
+  /// Before leaving a look with unsaved changes: Save, Don't save, or stay.
+  async function leaveLook(): Promise<boolean> {
+    if (!state.current.lookId || !changed.current) return true;
+    const answer = await confirm({
+      title: "UNSAVED LOOK",
+      message: (
+        <>
+          <p>Save the changes to "{savedName(state.current.name)}"?</p>
+          <p className="ne-hint">Cues and sequences linked to it only change when it is saved.</p>
+        </>
+      ),
+      confirm: "Save",
+      alternative: "Don't save",
+    });
+    if (answer === "alternative") {
+      forgetDraft();
+      return true;
+    }
+    if (answer !== true) return false;
+    await saveLook();
+    return true;
+  }
+
+  /// Ready to open something else: a look asked about, a sequence saved.
+  async function leave(): Promise<boolean> {
+    if (!(await leaveLook())) return false;
+    await flush();
+    return true;
+  }
+
+  /// Panning and zooming: kept with a sequence, but no reason to call a
+  /// look changed — it is kept with the look's next save.
+  function saveView() {
+    if (!state.current.lookId) scheduleSave();
+  }
+
   function scheduleSave() {
+    if (state.current.lookId) {
+      changed.current = true;
+      setLookChanged(true);
+      if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+      draftTimer.current = window.setTimeout(writeDraft, 400);
+      return;
+    }
     dirty.current = true;
     setSaving("saving");
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
@@ -414,12 +524,12 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   // ------------------------------------------------------------------ shows
 
   async function openShow(index: number) {
-    await flush();
+    if (!(await leave())) return;
     openFrom(sequences, index);
   }
 
   async function newShow() {
-    await flush();
+    if (!(await leave())) return;
     const sequence: Sequence = {
       name: freshName(sequences, "Sequence"),
       steps: [],
@@ -463,7 +573,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
 
   /// Saves a new look and opens it.
   async function createLook(name: string, graphNow: Graph) {
-    await flush();
+    if (!(await leave())) return;
     const effect = compileLook(graphNow).effect;
     const id = await invoke<string>("save_look", { id: "", name, effect, graph: graphNow });
     const presets = await loadLibrary();
@@ -514,7 +624,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     });
     if (!sure) return;
     if (id === lookId) {
-      dirty.current = false;
+      forgetDraft();
       setLookId(null);
       state.current.lookId = null;
       setGraph(null);
@@ -527,7 +637,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   /// A copy of a look with its own nodes, opened.
   async function duplicateLook(original: string | null = lookId) {
     if (!original) return;
-    await flush();
+    if (!(await leave())) return;
     const id = await invoke<string | null>("duplicate_look", { id: original });
     const presets = await loadLibrary();
     emit(PRESETS_CHANGED);
@@ -778,7 +888,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
       },
       () => {
         if (!moved) setSelection(null);
-        else scheduleSave();
+        else saveView();
       },
     );
   }
@@ -929,13 +1039,20 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     const box = canvas.getBoundingClientRect();
     const zoom = Math.min(1.2, Math.max(MIN_ZOOM, Math.min((box.width - 80) / (right - left), (box.height - 80) / (bottom - top))));
     setView({ zoom, x: (box.width - (right - left) * zoom) / 2 - left * zoom, y: (box.height - (bottom - top) * zoom) / 2 - top * zoom });
-    scheduleSave();
+    saveView();
   }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() === "s" && (event.ctrlKey || event.metaKey) && state.current.lookId) {
+        event.preventDefault();
+        if (event.shiftKey) setSaveAsName(`${savedName(state.current.name)} copy`);
+        else saveLook();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (saveAsName !== null) return;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         deleteSelection();
@@ -1852,6 +1969,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
           <div className="ne-section-title">How it works</div>
           <ul className="ne-help">
             <li>A look is nodes with an output. A sequence puts looks on a timeline, in seconds.</li>
+            <li>A look saves when you say so: Save (Ctrl+S) replaces it, and what links to it follows; Save as (Ctrl+Shift+S) keeps a new copy. A sequence saves by itself.</li>
             <li>Drag a look from the list on the left into a sequence: it comes in linked, and follows the look. Detach it to make it a copy.</li>
             <li>Drop looks and effects on the timeline: each becomes a clip, and a node below.</li>
             <li>Shapes draw white light; colours fill the rig. Plug a colour into a shape's Colour and the shape takes its colours.</li>
@@ -2057,11 +2175,65 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   return (
     <div className="ne-root">
       {confirmDialog}
+      {saveAsName !== null &&
+        createPortal(
+          <div className="modal-overlay" onMouseDown={() => setSaveAsName(null)} onKeyDown={(e) => e.stopPropagation()}>
+            <form
+              className="modal confirm-dialog"
+              onMouseDown={(e) => e.stopPropagation()}
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveLookAs(saveAsName);
+              }}
+            >
+              <div className="modal-header">
+                <span>SAVE LOOK AS</span>
+              </div>
+              <div className="modal-body confirm-dialog-body">
+                <p>A new look with these nodes. "{showLooks.find((l) => l.id === lookId)?.name ?? savedName(name)}" stays as it was saved.</p>
+                <input
+                  autoFocus
+                  value={saveAsName}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setSaveAsName(e.currentTarget.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setSaveAsName(null)}
+                  placeholder="Name of the new look"
+                  style={{ width: "100%" }}
+                />
+              </div>
+              <div className="confirm-dialog-actions">
+                <button type="button" className="btn" onClick={() => setSaveAsName(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
       <header className="ne-topbar">
         {graph && (
           <>
             <span className={`ne-doc-kind ${lookId ? "look" : "sequence"}`}>{lookId ? "Look" : "Sequence"}</span>
             <input className="ne-input ne-doc-name" value={name} onChange={(e) => rename(e.currentTarget.value)} placeholder="Name" />
+            {lookId && (
+              <>
+                <button
+                  className={lookChanged ? "ne-btn ne-save on" : "ne-btn ne-save"}
+                  onClick={saveLook}
+                  disabled={!lookChanged}
+                  title="Replace the saved look with this version (Ctrl+S): cues and sequences linked to it follow"
+                >
+                  Save
+                </button>
+                <button className="ne-btn" onClick={() => setSaveAsName(`${savedName(name)} copy`)} title="Keep this version as a new look (Ctrl+Shift+S)">
+                  Save as…
+                </button>
+                {lookChanged && <span className="ne-unsaved">● unsaved</span>}
+              </>
+            )}
           </>
         )}
         <span className="ne-topbar-spacer" />
@@ -2264,7 +2436,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
             <span className={problems.length > 0 ? "warn" : "ok"}>{graph ? (problems.length === 0 ? "● Ready" : `▲ ${problems[0].message}`) : ""}</span>
             <span>{graph && !lookId ? `${graph.timeline.clips.length} clips` : ""}</span>
             <span>{graph ? `${graph.nodes.length} nodes` : ""}</span>
-            <span>{saving === "saving" ? "Saving…" : "Saved"}</span>
+            <span>{lookId ? (lookChanged ? "Unsaved changes" : "Saved") : saving === "saving" ? "Saving…" : "Saved"}</span>
             <span className="ne-zoom" onClick={fit} title="Fit the view (F)">
               {Math.round(view.zoom * 100)}%
             </span>

@@ -1946,3 +1946,7 @@ details[open] summary {
   background-color: var(--danger-strong);
   border-color: var(--danger-strong);
 }
+
+.confirm-alternative {
+  margin-right: auto;
+}

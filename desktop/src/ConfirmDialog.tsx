@@ -7,18 +7,23 @@ export type ConfirmRequest = {
   /// The label of the button that goes ahead, e.g. "Delete".
   confirm: string;
   danger?: boolean;
+  /// A third way out besides going ahead and cancelling, e.g. "Don't save".
+  alternative?: string;
 };
+
+/// true: went ahead; false: cancelled; "alternative": took the third way.
+export type ConfirmAnswer = boolean | "alternative";
 
 /// A question asked in the app's own dialog rather than the system's: it
 /// looks like the rest, and Enter / Escape answer it.
 ///
 /// `ask` resolves true when the user goes ahead; the element has to be
 /// rendered somewhere for the dialog to show.
-export function useConfirm(): [ReactNode, (request: ConfirmRequest) => Promise<boolean>] {
+export function useConfirm(): [ReactNode, (request: ConfirmRequest) => Promise<ConfirmAnswer>] {
   const [request, setRequest] = useState<ConfirmRequest | null>(null);
-  const answer = useRef<(yes: boolean) => void>(() => {});
+  const answer = useRef<(yes: ConfirmAnswer) => void>(() => {});
 
-  function ask(next: ConfirmRequest): Promise<boolean> {
+  function ask(next: ConfirmRequest): Promise<ConfirmAnswer> {
     answer.current(false);
     setRequest(next);
     return new Promise((resolve) => {
@@ -26,7 +31,7 @@ export function useConfirm(): [ReactNode, (request: ConfirmRequest) => Promise<b
     });
   }
 
-  function close(yes: boolean) {
+  function close(yes: ConfirmAnswer) {
     setRequest(null);
     answer.current(yes);
     answer.current = () => {};
@@ -54,6 +59,11 @@ export function useConfirm(): [ReactNode, (request: ConfirmRequest) => Promise<b
             </div>
             <div className="modal-body confirm-dialog-body">{request.message}</div>
             <div className="confirm-dialog-actions">
+              {request.alternative && (
+                <button className="btn confirm-alternative" onClick={() => close("alternative")}>
+                  {request.alternative}
+                </button>
+              )}
               <button className="btn" onClick={() => close(false)}>
                 Cancel
               </button>

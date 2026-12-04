@@ -1444,6 +1444,19 @@ body.ne-grabbing * {
   white-space: nowrap;
 }
 
+/* Save and Save as, beside the open look's name. */
+.ne-root .ne-save.on {
+  color: #111;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ne-unsaved {
+  font-size: 11px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 /* Duplicate and delete, on the row: shown while the pointer is over it. */
 .ne-root .ne-doc-action {
   flex: none;
