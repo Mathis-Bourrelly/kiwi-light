@@ -51,7 +51,7 @@ export function formatKeyCode(code: string): string {
 }
 
 export const KEYMAP_ACTIONS: Array<{ key: keyof Keymap; label: string; description: string }> = [
-  { key: "nextCue", label: "Next cue", description: "Advance the timeline to the next cue in the list." },
+  { key: "nextCue", label: "Next step", description: "Moves a sequence on when one of its steps waits for it." },
   { key: "toggleBlackout", label: "Toggle blackout", description: "Instantly cut all output, or restore it." },
   { key: "rotateCameraLeft", label: "Rotate camera left", description: "Orbit the 3D viewport camera left, around the rig." },
   { key: "rotateCameraRight", label: "Rotate camera right", description: "Orbit the 3D viewport camera right, around the rig." },

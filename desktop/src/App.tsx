@@ -66,7 +66,9 @@ function App() {
         engine.goToCue(own);
         return;
       }
-      if (shortcutEnabled.nextCue && event.code === keymap.nextCue) {
+      // Cues fire on their own (button, key, OBS): this key only moves on a
+      // sequence step that waits for it.
+      if (shortcutEnabled.nextCue && event.code === keymap.nextCue && engine.sequence?.waiting_for_go) {
         event.preventDefault();
         engine.nextCue();
         return;

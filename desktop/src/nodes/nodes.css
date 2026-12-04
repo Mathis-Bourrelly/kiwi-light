@@ -1444,10 +1444,9 @@ body.ne-grabbing * {
   white-space: nowrap;
 }
 
-/* Delete, on the row: shown while the pointer is over it. */
-.ne-root .ne-doc-remove {
+/* Duplicate and delete, on the row: shown while the pointer is over it. */
+.ne-root .ne-doc-action {
   flex: none;
-  margin-left: auto;
   width: 20px;
   height: 20px;
   padding: 0;
@@ -1458,14 +1457,23 @@ body.ne-grabbing * {
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  visibility: hidden;
+  display: none;
 }
 
-.ne-root .ne-doc:hover .ne-doc-remove {
-  visibility: visible;
+.ne-root .ne-doc-action:first-of-type {
+  margin-left: auto;
 }
 
-.ne-root .ne-doc-remove:hover {
+.ne-root .ne-doc:hover .ne-doc-action {
+  display: block;
+}
+
+.ne-root .ne-doc-action:hover {
+  color: #111;
+  background: var(--accent);
+}
+
+.ne-root .ne-doc-action.remove:hover {
   color: #fff;
   background: var(--ne-danger);
 }

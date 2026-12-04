@@ -55,8 +55,6 @@ pub fn run() {
             commands::save_look,
             commands::remove_look,
             commands::duplicate_look,
-            commands::get_my_presets,
-            commands::keep_show_preset,
             commands::get_master,
             commands::set_master,
             commands::get_osc_port,

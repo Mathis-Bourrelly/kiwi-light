@@ -127,6 +127,56 @@ pub struct Diagnostics {
     pub last_scene_matched: bool,
 }
 
+/// Points every link to look `old` at look `new`: cues, the looks
+/// themselves (effects and nodes) and sequences (steps and nodes).
+fn relink_all(cues: &mut [Cue], presets: &mut [Preset], sequences: &mut [Sequence], old: &str, new: &str) {
+    let relink_cue = |cue: &mut Cue| {
+        if cue.look.as_deref() == Some(old) {
+            cue.look = Some(new.to_string());
+        }
+        lighting_engine::relink_spec(&mut cue.effect, old, new);
+    };
+    cues.iter_mut().for_each(relink_cue);
+    sequences.iter_mut().flat_map(|s| s.steps.iter_mut()).for_each(|step| relink_cue(&mut step.cue));
+    for sequence in sequences.iter_mut() {
+        if let Some(graph) = &mut sequence.graph {
+            lighting_engine::relink(graph, old, new);
+        }
+    }
+    for preset in presets.iter_mut() {
+        lighting_engine::relink_spec(&mut preset.effect, old, new);
+        if let Some(graph) = &mut preset.graph {
+            lighting_engine::relink(graph, old, new);
+        }
+    }
+}
+
+/// Looks used to be kept apart from the show too, in "My presets", a file
+/// beside it. There is one list of looks now: the kept ones join the show's.
+/// One the show already has by name stays the show's, and links to the kept
+/// copy move to it. Returns the file, to be set aside once the show is saved.
+fn merge_my_presets(show_path: &std::path::Path, show: &mut Show) -> Option<PathBuf> {
+    let file = show_path.with_file_name("my_presets.json");
+    let text = std::fs::read_to_string(&file).ok()?;
+    let kept: Vec<Preset> = serde_json::from_str(&text).unwrap_or_default();
+    let mut moved = Vec::new();
+    for mut preset in kept {
+        preset.ensure_id();
+        settle_spec(&mut preset.effect);
+        let same_name = show.presets.iter().find(|p| p.name.trim().eq_ignore_ascii_case(preset.name.trim()));
+        match same_name {
+            Some(existing) if existing.id != preset.id => moved.push((preset.id, existing.id.clone())),
+            Some(_) => {}
+            None if show.presets.iter().any(|p| p.id == preset.id) => {}
+            None => show.presets.push(preset),
+        }
+    }
+    for (old, new) in moved {
+        relink_all(&mut show.cues, &mut show.presets, &mut show.sequences, &old, &new);
+    }
+    Some(file)
+}
+
 pub struct EngineState {
     pub patch: Patch,
     pub rig: Rig,
@@ -148,56 +198,9 @@ pub struct EngineState {
     /// While set, the frame is this single test pattern instead of the show.
     /// Never saved: it is a bench tool, and a show reopened later must play.
     pub pixel_test: Option<PixelTest>,
-    /// "My presets": the looks the user keeps across every show. Saved in a
-    /// file of their own next to the show, so opening another show keeps them.
-    pub my_presets: Vec<Preset>,
-    my_presets_path: PathBuf,
     output: Option<Box<dyn OutputBackend + Send>>,
 }
 
-/// Where My presets are kept: beside the show file, never inside it.
-fn my_presets_path(show_path: &std::path::Path) -> PathBuf {
-    show_path.with_file_name("my_presets.json")
-}
-
-/// The same look: same name, same effect, same settings.
-fn same_preset(a: &Preset, b: &Preset) -> bool {
-    a.name == b.name && serde_json::to_value(&a.effect).ok() == serde_json::to_value(&b.effect).ok()
-}
-
-/// Reads My presets. The first time there is no file yet, so it starts with
-/// the presets the user made in the current show: every one that is not a
-/// built-in preset left as it came.
-fn load_my_presets(path: &std::path::Path, show_presets: &[Preset]) -> Vec<Preset> {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        let mut kept: Vec<Preset> = serde_json::from_str(&text).unwrap_or_default();
-        // Kept before looks had ids or time was counted in seconds: brought
-        // up to date and written back once.
-        let mut changed = false;
-        for preset in &mut kept {
-            changed |= preset.ensure_id();
-            let before = serde_json::to_value(&preset.effect).ok();
-            settle_spec(&mut preset.effect);
-            changed |= serde_json::to_value(&preset.effect).ok() != before;
-        }
-        if changed {
-            if let Ok(text) = serde_json::to_string_pretty(&kept) {
-                let _ = std::fs::write(path, text);
-            }
-        }
-        return kept;
-    }
-    let built_in = default_presets();
-    let mine: Vec<Preset> = show_presets
-        .iter()
-        .filter(|preset| !built_in.iter().any(|original| same_preset(original, preset)))
-        .cloned()
-        .collect();
-    if let Ok(text) = serde_json::to_string_pretty(&mine) {
-        let _ = std::fs::write(path, text);
-    }
-    mine
-}
 
 /// Turns "when OBS shows this scene, play that sequence" into cues: a cue that
 /// already plays the sequence answers the scene, or a new cue does. True when
@@ -279,9 +282,8 @@ impl EngineState {
             }
         };
 
-        let my_presets_path = my_presets_path(&path);
-        let my_presets = load_my_presets(&my_presets_path, &show.presets);
         let mut show = show;
+        let kept_apart = merge_my_presets(&path, &mut show);
         absorb_bindings(&mut show.cues, &mut show.bindings);
         let timeline = Timeline::new(show.cues, show.rig.logical_grid(), SEED);
         let mut engine = Self {
@@ -297,14 +299,15 @@ impl EngineState {
             show_path: path,
             bindings: show.bindings,
             pixel_test: None,
-            my_presets,
-            my_presets_path,
             output: None,
         };
         engine.sync_library();
         // Writes back what loading brought up to date: ids for looks,
-        // seconds for beats, scene bindings as cues.
+        // seconds for beats, scene bindings as cues, kept looks as the show's.
         engine.persist_show();
+        if let Some(file) = kept_apart {
+            let _ = std::fs::rename(&file, file.with_file_name("my_presets.merged.json"));
+        }
         engine
     }
 
@@ -316,41 +319,7 @@ impl EngineState {
 
     /// Every look a link may point at, by id.
     pub fn looks(&self) -> std::collections::HashMap<String, lighting_engine::EffectSpec> {
-        self.presets.iter().chain(&self.my_presets).map(|p| (p.id.clone(), p.effect.clone())).collect()
-    }
-
-    fn persist_my_presets(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(&self.my_presets) {
-            let _ = std::fs::write(&self.my_presets_path, text);
-        }
-    }
-
-    /// Keeps a copy of a preset in My presets. One of the same name there is
-    /// replaced, so saving again after an edit updates the kept copy instead
-    /// of piling up "Fire (2)", "Fire (3)".
-    pub fn keep_preset(&mut self, preset: Preset) {
-        let mut preset = preset;
-        match self.my_presets.iter_mut().find(|kept| kept.name == preset.name) {
-            Some(kept) => {
-                if preset.id.is_empty() {
-                    preset.id = kept.id.clone();
-                }
-                *kept = preset
-            }
-            None => {
-                preset.ensure_id();
-                self.my_presets.push(preset)
-            }
-        }
-        self.persist_my_presets();
-        self.sync_library();
-    }
-
-    /// Keeps one of the show's presets in My presets.
-    pub fn keep_show_preset(&mut self, index: usize) -> bool {
-        let Some(preset) = self.presets.get(index).cloned() else { return false };
-        self.keep_preset(preset);
-        true
+        self.presets.iter().map(|p| (p.id.clone(), p.effect.clone())).collect()
     }
 
     fn persist_show(&self) {
@@ -501,7 +470,7 @@ impl EngineState {
             if bundle.presets.iter().any(|p| p.id == id) {
                 continue;
             }
-            if let Some(look) = self.presets.iter().chain(&self.my_presets).find(|p| p.id == id) {
+            if let Some(look) = self.presets.iter().find(|p| p.id == id) {
                 wanted.extend(lighting_engine::linked_ids(&look.effect));
                 bundle.presets.push(look.clone());
             }
@@ -516,35 +485,14 @@ impl EngineState {
     pub fn import_bundle(&mut self, bundle: Bundle) -> ImportReport {
         let mut report = ImportReport::default();
 
-        // An imported look whose id is already used by a different look here
-        // gets a new one, and the bundle's links follow it.
         // An imported look whose id is already taken here comes in as a copy
         // with an id of its own, and what the bundle links to it follows.
         let mut bundle = bundle;
-        let clashes: Vec<usize> =
-            (0..bundle.presets.len()).filter(|i| self.presets.iter().chain(&self.my_presets).any(|p| p.id == bundle.presets[*i].id)).collect();
+        let clashes: Vec<usize> = (0..bundle.presets.len()).filter(|i| self.presets.iter().any(|p| p.id == bundle.presets[*i].id)).collect();
         for index in clashes {
             let old = std::mem::replace(&mut bundle.presets[index].id, new_id());
             let new = bundle.presets[index].id.clone();
-            let relink_cue = |cue: &mut Cue| {
-                if cue.look.as_deref() == Some(old.as_str()) {
-                    cue.look = Some(new.clone());
-                }
-                lighting_engine::relink_spec(&mut cue.effect, &old, &new);
-            };
-            bundle.cues.iter_mut().for_each(relink_cue);
-            bundle.sequences.iter_mut().flat_map(|s| s.steps.iter_mut()).for_each(|step| relink_cue(&mut step.cue));
-            for sequence in &mut bundle.sequences {
-                if let Some(graph) = &mut sequence.graph {
-                    lighting_engine::relink(graph, &old, &new);
-                }
-            }
-            for preset in &mut bundle.presets {
-                lighting_engine::relink_spec(&mut preset.effect, &old, &new);
-                if let Some(graph) = &mut preset.graph {
-                    lighting_engine::relink(graph, &old, &new);
-                }
-            }
+            relink_all(&mut bundle.cues, &mut bundle.presets, &mut bundle.sequences, &old, &new);
         }
 
         for mut cue in bundle.cues {
@@ -1034,42 +982,30 @@ mod tests {
     }
 
     #[test]
-    fn my_presets_survive_opening_another_show() {
-        let (dir, mut state) = engine();
-        state.keep_preset(look("Pink", (255, 128, 192)));
-
-        let other = dir.path().join("other.lighting");
-        state.export_show_to(&other, "Other").unwrap();
-        state.presets.clear();
-        state.open_show(&other).unwrap();
-        let reloaded = EngineState::from_path(dir.path().join("show.lighting"));
-
-        assert_eq!(state.my_presets.len(), 1);
-        assert_eq!(reloaded.my_presets.len(), 1);
-        assert_eq!(reloaded.my_presets[0].name, "Pink");
-    }
-
-    #[test]
-    fn keeping_a_preset_again_updates_the_kept_copy() {
-        let (_dir, mut state) = engine();
-        state.keep_preset(look("Pink", (255, 128, 192)));
-        state.keep_preset(look("Pink", (255, 0, 128)));
-
-        assert_eq!(state.my_presets.len(), 1);
-        assert!(same_preset(&state.my_presets[0], &look("Pink", (255, 0, 128))));
-    }
-
-    #[test]
-    fn my_presets_start_with_the_ones_the_user_made_not_the_built_in_ones() {
+    fn kept_looks_join_the_show_once_and_links_follow_a_name_it_has() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("show.lighting");
         let mut first = EngineState::from_path(path.clone());
+        first.presets.clear();
         first.add_preset(look("Pink", (255, 128, 192)));
-        std::fs::remove_file(my_presets_path(&path)).unwrap();
+        let show_pink = first.presets[0].id.clone();
+        let kept_pink = look("pink", (255, 0, 0));
+        let mut cue = Cue::new("Linked", solid((0, 0, 0)), Transition::Cut);
+        cue.look = Some(kept_pink.id.clone());
+        first.add_cue(cue);
+        let kept = vec![kept_pink, look("Blue", (0, 0, 255))];
+        std::fs::write(dir.path().join("my_presets.json"), serde_json::to_string(&kept).unwrap()).unwrap();
 
-        let next = EngineState::from_path(path);
-        let names: Vec<&str> = next.my_presets.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, vec!["Pink"]);
+        let next = EngineState::from_path(path.clone());
+        let names: Vec<&str> = next.presets.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Pink", "Blue"]);
+        let linked = next.timeline.cues().iter().find(|c| c.name == "Linked").unwrap();
+        assert_eq!(linked.look.as_deref(), Some(show_pink.as_str()));
+        assert!(!dir.path().join("my_presets.json").exists());
+        assert!(dir.path().join("my_presets.merged.json").exists());
+
+        let again = EngineState::from_path(path);
+        assert_eq!(again.presets.len(), 2);
     }
 
     fn engine() -> (tempfile::TempDir, EngineState) {

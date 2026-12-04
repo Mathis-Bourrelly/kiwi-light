@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useConfirm } from "../ConfirmDialog";
 import EffectThumbnail from "../EffectThumbnail";
 import Panel from "../Panel";
 import RigView from "../RigView";
@@ -49,7 +50,6 @@ export default function PlayPage({ engine, keymap, shortcutEnabled, onOpenInCrea
   }, [engine.libraryVersion]);
 
   const keys = [
-    shortcutEnabled.nextCue && `${formatKeyCode(keymap.nextCue)} = GO`,
     shortcutEnabled.cueJumpDigits && "1-9 = cue",
     shortcutEnabled.toggleBlackout && `${formatKeyCode(keymap.toggleBlackout)} = blackout`,
   ].filter(Boolean);
@@ -91,9 +91,15 @@ export default function PlayPage({ engine, keymap, shortcutEnabled, onOpenInCrea
               ■ Stop
             </button>
           )}
-          <button className={sequence?.waiting_for_go ? "play-go waiting" : "play-go"} onClick={engine.nextCue} title="The next cue, or the next step of a sequence">
-            GO
-          </button>
+          {sequence?.waiting_for_go && (
+            <button
+              className="play-go waiting"
+              onClick={engine.nextCue}
+              title={shortcutEnabled.nextCue ? `This step waits: move the sequence on (${formatKeyCode(keymap.nextCue)})` : "This step waits: move the sequence on"}
+            >
+              Next step ▶
+            </button>
+          )}
         </div>
 
         <Panel id="play.cues" title="Cues" badge={`${cueList.length}`}>
@@ -227,6 +233,7 @@ function CueDialog({ engine, index, looks, sequences, keymap, onOpenInCreate, on
   const [cue, setCue] = useState<Cue>(() => (index !== null && cueList[index] ? structuredClone(cueList[index]) : newCue(looks, sequences)));
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDialog, confirm] = useConfirm();
   const plays = playsOf(cue);
 
   function choose(value: string) {
@@ -253,7 +260,7 @@ function CueDialog({ engine, index, looks, sequences, keymap, onOpenInCreate, on
   // Other things the chosen key already does, so a clash is seen before the show.
   const clash = (() => {
     if (!cue.key) return null;
-    if (cue.key === keymap.nextCue) return "it is also GO — the cue wins";
+    if (cue.key === keymap.nextCue) return "it also moves a waiting sequence on — the cue wins";
     if (cue.key === keymap.toggleBlackout) return "it is the blackout key — the blackout wins";
     const other = cueList.findIndex((c, i) => i !== index && c.key === cue.key);
     return other >= 0 ? `cue ${other + 1} "${cueList[other].name}" has it too — the first one wins` : null;
@@ -287,6 +294,7 @@ function CueDialog({ engine, index, looks, sequences, keymap, onOpenInCreate, on
 
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
+      {confirmDialog}
       <div className="modal cue-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span>{index === null ? "NEW CUE" : `CUE ${index + 1}`}</span>
@@ -340,7 +348,7 @@ function CueDialog({ engine, index, looks, sequences, keymap, onOpenInCreate, on
             </div>
             <small className="hint">
               {cue.sequence
-                ? "Plays the sequence from the top. GO moves it on when a step waits for it."
+                ? "Plays the sequence from the top."
                 : "Linked: editing the look on the Create page changes this cue too."}
             </small>
           </div>
@@ -430,7 +438,10 @@ function CueDialog({ engine, index, looks, sequences, keymap, onOpenInCreate, on
               <button
                 className="btn btn-danger"
                 disabled={cueList.length <= 1}
-                onClick={() => window.confirm(`Delete cue "${cueList[index].name}"?`) && act("remove_cue", { index })}
+                onClick={async () => {
+                  const sure = await confirm({ title: "DELETE CUE", message: <p>Delete the cue "{cueList[index].name}"?</p>, confirm: "Delete", danger: true });
+                  if (sure) act("remove_cue", { index });
+                }}
               >
                 Delete
               </button>

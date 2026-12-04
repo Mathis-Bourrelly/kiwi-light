@@ -137,10 +137,7 @@ pub fn get_presets_detailed(state: State<SharedEngine>) -> Vec<Preset> {
 #[tauri::command]
 pub fn add_preset(state: State<SharedEngine>, name: String, effect: String, params: Option<Value>) {
     let preset = Preset::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)));
-    let mut engine = state.lock().unwrap();
-    // A look saved on the workbench is the user's own: keep it for every show.
-    engine.keep_preset(preset.clone());
-    engine.add_preset(preset);
+    state.lock().unwrap().add_preset(preset);
 }
 
 /// Saves a look of the library — its compiled effect and the nodes it was
@@ -185,16 +182,6 @@ pub fn duplicate_look(state: State<SharedEngine>, id: String) -> Option<String> 
     let id = copy.id.clone();
     engine.add_preset(copy);
     Some(id)
-}
-
-#[tauri::command]
-pub fn get_my_presets(state: State<SharedEngine>) -> Vec<Preset> {
-    state.lock().unwrap().my_presets.clone()
-}
-
-#[tauri::command]
-pub fn keep_show_preset(state: State<SharedEngine>, index: usize) -> bool {
-    state.lock().unwrap().keep_show_preset(index)
 }
 
 #[tauri::command]

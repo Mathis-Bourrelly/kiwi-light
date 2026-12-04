@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect } from "../effectDefaults";
 import EffectThumbnail from "../EffectThumbnail";
+import { useConfirm } from "../ConfirmDialog";
 import ParamsForm from "../ParamsForm";
 import { useLivePreview } from "../livePreview";
 import {
@@ -220,6 +221,7 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
 /// nodes of the one open in the middle. A look is a graph with an output; a
 /// sequence adds a timeline of clips on top, each playing a look.
 export default function NodeEditor({ engine }: { engine?: Engine }) {
+  const [confirmDialog, confirm] = useConfirm();
   const [sequences, setSequences] = useState<Sequence[]>([]);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   /// The look open instead of a sequence, by id.
@@ -242,7 +244,6 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   const [timelineHeight, setTimelineHeight] = useState(() => Number(localStorage.getItem("kiwi.nodes.timeline")) || 220);
 
   const [effects, setEffects] = useState<string[]>([]);
-  const [looks, setLooks] = useState<Look[]>([]);
   const [filter, setFilter] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
   const [presetName, setPresetName] = useState("");
@@ -267,13 +268,8 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   }
 
   async function loadLibrary(): Promise<Look[]> {
-    const [names, presets, mine] = await Promise.all([
-      invoke<string[]>("list_effects"),
-      invoke<Look[]>("get_presets_detailed"),
-      invoke<Look[]>("get_my_presets"),
-    ]);
+    const [names, presets] = await Promise.all([invoke<string[]>("list_effects"), invoke<Look[]>("get_presets_detailed")]);
     setEffects(names.filter((n) => n !== "layers"));
-    setLooks(mine);
     setShowLooks(presets);
     return presets;
   }
@@ -444,7 +440,9 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
   }
 
   async function removeSequence() {
-    if (openIndex === null || !window.confirm(`Delete the sequence "${savedName(name)}"?`)) return;
+    if (openIndex === null) return;
+    const sure = await confirm({ title: "DELETE SEQUENCE", message: <p>Delete the sequence "{savedName(name)}"?</p>, confirm: "Delete", danger: true });
+    if (!sure) return;
     dirty.current = false;
     await invoke("remove_sequence", { index: openIndex });
     const list = await loadSequences();
@@ -503,10 +501,18 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
       ...sequences.filter((s) => s.steps.some((st) => st.look === id) || JSON.stringify(s.graph ?? {}).includes(linked)).map((s) => `"${s.name}"`),
       ...showLooks.filter((l) => l.id !== id && JSON.stringify(l).includes(linked)).map((l) => `"${l.name}"`),
     ].filter(Boolean);
-    const warning = users.length > 0 ? `
-
-Used by ${users.join(", ")}: those parts go dark.` : "";
-    if (!window.confirm(`Delete the look "${look.name}"?${warning}`)) return;
+    const sure = await confirm({
+      title: "DELETE LOOK",
+      message: (
+        <>
+          <p>Delete the look "{look.name}"?</p>
+          {users.length > 0 && <p className="confirm-warn">Used by {users.join(", ")}: those parts go dark.</p>}
+        </>
+      ),
+      confirm: "Delete",
+      danger: true,
+    });
+    if (!sure) return;
     if (id === lookId) {
       dirty.current = false;
       setLookId(null);
@@ -518,26 +524,17 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
     emit(PRESETS_CHANGED);
   }
 
-  async function duplicateLook() {
-    if (!lookId) return;
+  /// A copy of a look with its own nodes, opened.
+  async function duplicateLook(original: string | null = lookId) {
+    if (!original) return;
     await flush();
-    const id = await invoke<string | null>("duplicate_look", { id: lookId });
+    const id = await invoke<string | null>("duplicate_look", { id: original });
     const presets = await loadLibrary();
     emit(PRESETS_CHANGED);
     const look = presets.find((p) => p.id === id);
     if (look) openLookNow(look);
   }
 
-  /// Keeps the open look in My presets, for every show.
-  async function keepLook() {
-    if (!lookId) return;
-    await flush();
-    const index = showLooks.findIndex((l) => l.id === lookId);
-    if (index >= 0 && (await invoke<boolean>("keep_show_preset", { index }))) {
-      flash(`"${savedName(name)}" is in My presets`);
-      loadLibrary();
-    }
-  }
 
   /// Replaces a link by a copy of the nodes of the look it points at: from
   /// then on it is this graph's own, and edits to the look no longer reach it.
@@ -546,7 +543,7 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
     const target = node(id);
     if (!current || !target || target.data.kind !== "link") return;
     const linkId = target.data.id;
-    const look = showLooks.find((l) => l.id === linkId) ?? looks.find((l) => l.id === linkId);
+    const look = showLooks.find((l) => l.id === linkId);
     const built = look ? copyOfLook(look, 0, 0) : null;
     if (!built) {
       flash("That look no longer exists");
@@ -988,20 +985,8 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
       item("random", "Random", "A new random number or colour every few seconds"),
       item("wave", "Wave", "Swings a number between two values over a few seconds"),
     ];
-    // A kept look the show already has is in the Looks list: not twice.
-    const inShow = new Set(showLooks.map((l) => l.name.trim().toLowerCase()));
-    const presets: LibItem[] = looks
-      .filter((look) => !inShow.has(look.name.trim().toLowerCase()))
-      .map((look) => ({
-        key: `preset-${look.id}`,
-        kind: "effect",
-        label: look.name,
-        title: "My preset · comes in as a copy of its nodes",
-        thumb: look.effect,
-        build: (x, y) => copyOfLook(look, x, y) ?? nodesFromSpec(look.effect, look.name, x, y),
-      }));
-    return { combine, modifiers, presets };
-  }, [looks, showLooks]);
+    return { combine, modifiers };
+  }, []);
 
   /// The show's looks: clicked, one opens; dragged into another look or a
   /// sequence, it comes in linked.
@@ -1463,14 +1448,10 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
         ],
       };
       const presets = {
-        title: "Presets",
-        items: library.presets.map((item) => ({
-          key: item.key,
-          label: item.label,
-          detail: item.title.replace("Preset · ", ""),
-          thumb: item.thumb,
-          run: () => create(item.build(spot.x, spot.y), "look"),
-        })),
+        title: "Looks (linked)",
+        items: showItems
+          .filter((item) => item.key !== `look-${state.current.lookId}`)
+          .map((item) => ({ key: item.key, label: item.label, thumb: item.thumb, run: () => create(item.build(spot.x, spot.y), "look") })),
       };
       const param = portsOf(from, g, null).inputs.find((p) => p.id === m.port);
       const drive = {
@@ -1650,7 +1631,7 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
     await invoke("add_preset", { name: label, effect: spec.effect, params: spec.params });
     emit(PRESETS_CHANGED);
     setPresetName("");
-    flash(`Saved "${label}" in your presets`);
+    flash(`"${label}" is now a look of the show`);
     loadLibrary();
   }
 
@@ -1847,14 +1828,9 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
             <p className="ne-hint">A cue plays it from the top. Give it the name of an OBS scene and that scene starts it.</p>
           )}
           <div className="ne-row ne-node-actions">
-            <button className="ne-btn" onClick={lookId ? duplicateLook : duplicateSequence} title="A copy of its own, linked to nothing">
+            <button className="ne-btn" onClick={lookId ? () => duplicateLook() : duplicateSequence} title="A copy of its own, linked to nothing">
               Duplicate
             </button>
-            {lookId && (
-              <button className="ne-btn" onClick={keepLook} title="Keep a copy for every show">
-                Keep in My presets
-              </button>
-            )}
             <button className="ne-btn danger" onClick={lookId ? () => removeLook() : removeSequence}>
               Delete
             </button>
@@ -1877,7 +1853,7 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
           <ul className="ne-help">
             <li>A look is nodes with an output. A sequence puts looks on a timeline, in seconds.</li>
             <li>Drag a look from the list on the left into a sequence: it comes in linked, and follows the look. Detach it to make it a copy.</li>
-            <li>Drop presets and effects on the timeline: each becomes a clip, and a node below.</li>
+            <li>Drop looks and effects on the timeline: each becomes a clip, and a node below.</li>
             <li>Shapes draw white light; colours fill the rig. Plug a colour into a shape's Colour and the shape takes its colours.</li>
             <li>Gradient, Noise, Plasma, Color Noise and Fade take whole looks in place of their two colours, and fade between them.</li>
             <li>Mix lays a Top look on a Bottom one: Add, Lighten, Over, Mask, or Cut to punch a hole.</li>
@@ -2010,11 +1986,11 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
 
         {isLook(d.kind) && (
           <div className="ne-preset-save">
-            <div className="ne-section-title">Keep this look</div>
+            <div className="ne-section-title">Make it a look of its own</div>
             <div className="ne-row">
               <input className="ne-input" value={presetName} onChange={(e) => setPresetName(e.currentTarget.value)} placeholder={displayName(n)} />
               <button className="ne-btn" onClick={() => saveAsPreset(n.id)}>
-                Save preset
+                Save as look
               </button>
             </div>
           </div>
@@ -2080,6 +2056,7 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
 
   return (
     <div className="ne-root">
+      {confirmDialog}
       <header className="ne-topbar">
         {graph && (
           <>
@@ -2134,7 +2111,18 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
                 {item.thumb && <EffectThumbnail effect={item.thumb.effect} params={item.thumb.params ?? {}} />}
                 <span>{item.label}</span>
                 <button
-                  className="ne-doc-remove"
+                  className="ne-doc-action"
+                  title={`Duplicate the look "${item.label}"`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    duplicateLook(item.key.slice("look-".length));
+                  }}
+                >
+                  ⧉
+                </button>
+                <button
+                  className="ne-doc-action remove"
                   title={`Delete the look "${item.label}"`}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
@@ -2175,9 +2163,6 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
           <div className="ne-tiles small">{library.combine.map(libTile)}</div>
           <div className="ne-section-title">Modifiers</div>
           <div className="ne-tiles small">{library.modifiers.map(libTile)}</div>
-          <div className="ne-section-title">My presets</div>
-          <div className="ne-tiles">{library.presets.map(libTile)}</div>
-          {library.presets.length === 0 && <p className="ne-hint">Looks you keep for every show show up here.</p>}
           <input className="ne-input ne-search" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} placeholder="Search colours and shapes…" />
           {effectLists.colours.length > 0 && (
             <>
