@@ -181,9 +181,19 @@ export function slotsOf(node: GNode) {
 
 const WHITE: Color = { r: 255, g: 255, b: 255, w: 0 };
 
+/// Bricks that take a whole look, plugged into their Look input, and change
+/// it: move it, cut its dim light away, turn it down.
+export const TRANSFORMS = ["move", "levels", "dim"];
+
+export function isTransform(effect: string) {
+  return TRANSFORMS.includes(effect);
+}
+
 /// An effect that draws a shape, which a colour can paint.
 export function isShape(node: GNode) {
-  return node.data.kind === "effect" && !isColorEffect(node.data.effect) && !isComposite(node.data.effect);
+  return (
+    node.data.kind === "effect" && !isColorEffect(node.data.effect) && !isComposite(node.data.effect) && !isTransform(node.data.effect)
+  );
 }
 
 export function modifierType(data: NodeData): ValueType {
@@ -241,6 +251,7 @@ export function portsOf(node: GNode, graph: Graph, reveal: ValueType | "any" | n
   const colours = d.kind === "effect" ? { ...defaultParamsFor(d.effect), ...d.params } : {};
   const lookInput = (id: string, label: string): PortDef => ({ id, type: "look", label, accepts: isColor(colours[id]) ? "color" : undefined });
   if (isShape(node)) inputs.push(lookInput("color", "Colour"));
+  if (d.kind === "effect" && isTransform(d.effect)) inputs.push({ id: "source", type: "look", label: "Look" });
   for (const slot of slotsOf(node)) inputs.push(lookInput(slot.key, slot.label));
   // Such an input is also where that colour is set and driven: the colour
   // gets no row of its own.
@@ -695,6 +706,13 @@ export function lookSpec(graph: Graph, nodeId: string, problems: Problem[] = [],
           bindingsOf(graph, nodeId, () => "/intensity", (k) => k === "intensity"),
         );
       }
+      if (isTransform(d.effect)) {
+        // With nothing plugged in, there is nothing to move or turn down.
+        const input = inputOf(graph, nodeId, "source");
+        const source = input ? lookSpec(graph, input.id, problems, inner) : DARK;
+        if (!input) problems.push({ node: nodeId, message: `${effectLabel(d.effect)} has no look plugged in` });
+        return wrap({ effect: d.effect, params: { ...d.params, source } }, bindingsOf(graph, nodeId, (key) => `/${key}`));
+      }
       const shape = wrap({ effect: d.effect, params: d.params }, bindingsOf(graph, nodeId, (key) => `/${key}`));
       const paint = inputOf(graph, nodeId, "color");
       return paint ? { effect: "paint", params: { shape, color: lookSpec(graph, paint.id, problems, inner) } } : shape;
@@ -939,6 +957,16 @@ export function nodesFromSpec(spec: EffectSpec, name: string, x: number, y: numb
       const root = nodes.find((n) => n.id === shape.root);
       if (root?.data.kind === "effect") wire(color.root, "look", shape.root, "color");
       return shape;
+    }
+
+    if (isTransform(spec.effect)) {
+      const { source, ...rest } = p;
+      const look = (source ?? {}) as Partial<EffectSpec>;
+      const brick = plain({ effect: spec.effect, params: rest }, label);
+      if (typeof look.effect === "string" && !(look.effect === "solid" && num((look.params as Record<string, unknown>)?.intensity, 1) === 0)) {
+        wire(open({ effect: look.effect, params: look.params ?? {} }, effectLabel(look.effect), depth + 1).root, "look", brick.root, "source");
+      }
+      return brick;
     }
 
     if (spec.effect === "modulate") {

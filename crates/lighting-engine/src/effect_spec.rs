@@ -1,12 +1,12 @@
 use lighting_core::{GridCell, Pixel};
 use lighting_effects::{
     Axis, Blend, Layer, Layers, Shape, ShapeKind, Track,
-    Alternate, Aurora, BarChase, Beam, Bounce, CenterOut, Charge, Chase, Checker, Circle, Comet, Direction, Easing,
+    Alternate, Aurora, BarChase, Beam, Bounce, CenterOut, Charge, Chase, Checker, Circle, Comet, Direction, Disc, Easing,
     Effect, Equalizer,
-    Fade, Fire, Fireworks, Flash, Glitch, Gradient, Lava, Leaves, Lightning, Matrix, Meter, Mirror, NoiseField, Orbit,
+    Fade, Fire, Fireworks, Flash, Glitch, Gradient, Horizon, Lava, Leaves, Lightning, Matrix, Meter, Mirror, NoiseField, Orbit,
     Particles, Plasma, Projection,
     Pulse, Rainbow, Ramp, Randomize, Ripple, Shockwave, Solid, Sparkle, Spiral, Strobe, Tesla, Water, Wave, Waveform,
-    Wind, Wipe,
+    Wind, Wipe, Zone,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,6 +145,9 @@ fn easing(params: &Value, key: &str, default: Easing) -> Easing {
 /// still build, so shows saved before the merge keep working.
 pub const EFFECT_NAMES: &[&str] = &[
     "solid",
+    "zone",
+    "disc",
+    "horizon",
     "gradient",
     "noise",
     "fade",
@@ -775,6 +778,64 @@ fn build_plain(spec: &EffectSpec, grid: &[GridCell], depth: usize) -> Box<dyn Ef
                     build_effect_at(&child("high"), grid, depth + 1),
                     num(p, "intensity", 1.0),
                 ))
+            }
+        }
+        "zone" => Box::new(Zone {
+            grid: grid.to_vec(),
+            color: color(p, "color", WHITE),
+            background: color(p, "background", Pixel::BLACK),
+            left: num(p, "left", 0.0),
+            right: num(p, "right", 1.0),
+            bottom: num(p, "bottom", 0.0),
+            top: num(p, "top", 0.3),
+            softness: num(p, "softness", 0.0),
+            intensity: num(p, "intensity", 1.0),
+        }),
+        "disc" => Box::new(Disc {
+            grid: grid.to_vec(),
+            color: color(p, "color", WHITE),
+            background: color(p, "background", Pixel::BLACK),
+            center_x: num(p, "center_x", 0.5),
+            center_y: num(p, "center_y", 0.5),
+            radius: num(p, "radius", 0.3),
+            aspect: num(p, "aspect", 1.0),
+            softness: num(p, "softness", 0.02),
+            intensity: num(p, "intensity", 1.0),
+        }),
+        "horizon" => Box::new(Horizon {
+            grid: grid.to_vec(),
+            color: color(p, "color", WHITE),
+            background: color(p, "background", Pixel::BLACK),
+            height: num(p, "height", 0.15),
+            hills: num(p, "hills", 0.25),
+            hill_count: num(p, "hill_count", 1.5),
+            scroll: num(p, "scroll", 0.0),
+            softness: num(p, "softness", 0.03),
+            intensity: num(p, "intensity", 1.0),
+        }),
+        // A whole look moved, cut or turned down: built by the node editor
+        // around what is plugged into the brick's Look input. With nothing
+        // plugged in, there is nothing to show.
+        "move" | "levels" | "dim" => {
+            let source = match p.get("source").filter(|s| s.get("effect").and_then(Value::as_str).is_some()) {
+                Some(spec) if depth < MAX_LAYER_DEPTH => {
+                    let name = spec.get("effect").and_then(Value::as_str).unwrap_or("solid").to_string();
+                    build_effect_at(&EffectSpec::new(name, spec.get("params").cloned().unwrap_or(Value::Null)), grid, depth + 1)
+                }
+                _ => build_effect_at(&EffectSpec::new("solid", serde_json::json!({ "intensity": 0.0 })), grid, MAX_LAYER_DEPTH),
+            };
+            match spec.effect.as_str() {
+                "move" => Box::new(crate::transform::Move::new(
+                    source,
+                    grid,
+                    num(p, "offset_x", 0.0),
+                    num(p, "offset_y", 0.0),
+                    num(p, "scroll_x", 0.0),
+                    num(p, "scroll_y", 0.0),
+                    flag(p, "wrap", true),
+                )),
+                "levels" => Box::new(crate::transform::Levels::new(source, num(p, "black_point", 0.3), num(p, "white_point", 0.7))),
+                _ => Box::new(crate::transform::Dim::new(source, num(p, "brightness", 0.5))),
             }
         }
         // A shape painted with a colour effect: built by the node editor.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect } from "../effectDefaults";
+import { defaultParamsFor, EFFECT_META, effectLabel, effectsByCategory, isColorEffect } from "../effectDefaults";
 import EffectThumbnail, { linkedLooksChanged } from "../EffectThumbnail";
 import { useConfirm } from "../ConfirmDialog";
 import ParamsForm from "../ParamsForm";
@@ -32,6 +32,7 @@ import {
   isColor,
   inputOf,
   isComposite,
+  TRANSFORMS,
   isLook,
   isPainted,
   isShape,
@@ -88,6 +89,13 @@ type Built = { nodes: GNode[]; wires: Wire[]; root: string };
 /// Something in the library that becomes nodes when dropped: a preset opens
 /// into the nodes it is made of, a look of the show comes in linked. One
 /// with `open` opens when clicked instead of showing on the rig.
+/// What each transform does to the look it is given, in a wire's menu.
+const TRANSFORM_DETAIL: Record<string, string> = {
+  move: "shifts it, or makes it travel",
+  levels: "cuts its dim light away",
+  dim: "turns it down",
+};
+
 type LibItem = {
   key: string;
   label: string;
@@ -1103,7 +1111,16 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
       item("random", "Random", "A new random number or colour every few seconds"),
       item("wave", "Wave", "Swings a number between two values over a few seconds"),
     ];
-    return { combine, modifiers };
+    // Bricks that change a whole look: effects, without a picture of their
+    // own until something is plugged in.
+    const transforms = TRANSFORMS.map<LibItem>((n) => ({
+      key: `effect-${n}`,
+      kind: "effect",
+      label: effectLabel(n),
+      title: `${effectLabel(n)} · ${EFFECT_META[n]?.description ?? ""}`,
+      build: (x, y) => single({ kind: "effect", name: effectLabel(n), effect: n, params: defaultParamsFor(n) }, x, y),
+    }));
+    return { combine, modifiers, transforms };
   }, []);
 
   /// The show's looks: clicked, one opens; dragged into another look or a
@@ -1512,6 +1529,13 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
         items: [
           { key: "mix-base", label: "Mix · bottom", detail: "another look goes on top", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "base") },
           { key: "mix-top", label: "Mix · top", detail: "goes on top of another look", kind: "mix", run: () => create(single(defaultData("mix"), spot.x, spot.y), "top") },
+          ...library.transforms.map<MenuItem>((item) => ({
+            key: item.key,
+            label: item.label,
+            detail: TRANSFORM_DETAIL[item.key.slice(7)] ?? "",
+            kind: item.kind,
+            run: () => create(item.build(spot.x, spot.y), "source"),
+          })),
           lookId
             ? { key: "output", label: "The look's output", detail: "this is the look", run: () => finish({ ...g, output: m.node }) }
             : { key: "timeline", label: "The timeline", detail: "a clip at the end of track 1", run: () => finish(appendClip(g, m.node)) },
@@ -1563,6 +1587,13 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
         title: "Combine",
         items: [
           { key: "mix", label: "Mix", detail: "two looks together", kind: "mix" as NodeKind, run: () => create(single(defaultData("mix"), spot.x, spot.y), "look") },
+          ...library.transforms.map<MenuItem>((item) => ({
+            key: item.key,
+            label: item.label,
+            detail: TRANSFORM_DETAIL[item.key.slice(7)] ?? "",
+            kind: item.kind,
+            run: () => create(item.build(spot.x, spot.y), "look"),
+          })),
         ],
       };
       const presets = {
@@ -1978,6 +2009,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
             <li>Mix lays a Top look on a Bottom one: Add, Lighten, Over, Mask, or Cut to punch a hole.</li>
             <li>Clips on several tracks at the same time play stacked.</li>
             <li>Build looks below: Mix combines them. Drag a look's output onto a clip to make it play there.</li>
+            <li>Transforms take the look plugged into their Look input and change it: Move shifts it or makes it travel, Levels cuts its dim light away, Dim turns it down.</li>
             <li>Modifiers change a parameter over time: drag from a modifier onto a look node and let go on the parameter.</li>
             <li>Delete removes · Ctrl+D duplicates · F fits the view · Alt-click cuts a wire.</li>
           </ul>
@@ -2325,6 +2357,8 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
           <div className="ne-tiles small">{library.combine.map(libTile)}</div>
           <div className="ne-section-title">Modifiers</div>
           <div className="ne-tiles small">{library.modifiers.map(libTile)}</div>
+          <div className="ne-section-title">Transform</div>
+          <div className="ne-tiles small">{library.transforms.map(libTile)}</div>
           <input className="ne-input ne-search" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} placeholder="Search colours and shapes…" />
           {effectLists.colours.length > 0 && (
             <>

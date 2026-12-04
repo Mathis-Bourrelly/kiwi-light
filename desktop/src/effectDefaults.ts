@@ -6,11 +6,13 @@
 // Every default here must match the one `build_effect` falls back to, or the
 // editor will show a value the engine is not actually using.
 
-export type EffectCategory = "Static" | "Transition" | "Rhythm" | "Movement" | "Energy" | "Color" | "Organic" | "Composite";
+export type EffectCategory = "Fill" | "Transform" | "Static" | "Transition" | "Rhythm" | "Movement" | "Energy" | "Color" | "Organic" | "Composite";
 
-export const CATEGORY_ORDER: EffectCategory[] = ["Static", "Transition", "Rhythm", "Movement", "Energy", "Color", "Organic", "Composite"];
+export const CATEGORY_ORDER: EffectCategory[] = ["Fill", "Static", "Transition", "Rhythm", "Movement", "Energy", "Color", "Organic", "Composite"];
 
 export const CATEGORY_DESCRIPTIONS: Record<EffectCategory, string> = {
+  Fill: "A part of the rig filled — a band, a round, the ground under a line of hills. Paint it with a colour, stack it with a Mix.",
+  Transform: "Takes a whole look, plugged into its Look input, and changes it: moves it, cuts its dim light away, turns it down.",
   Static: "No motion — a fixed color or gradient. Backgrounds and safe defaults.",
   Composite: "Effects built from other effects — several playing at once.",
   Transition: "Plays once and stops — for moving between two states, not for looping.",
@@ -49,6 +51,12 @@ function defaultShape(color: { r: number; g: number; b: number; w: number }, x: 
 }
 
 export const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
+  zone: { color: WHITE, background: BLACK, left: 0.0, right: 1.0, bottom: 0.0, top: 0.3, softness: 0.0, intensity: 1.0 },
+  disc: { color: WHITE, background: BLACK, center_x: 0.5, center_y: 0.5, radius: 0.3, aspect: 1.0, softness: 0.02, intensity: 1.0 },
+  horizon: { color: WHITE, background: BLACK, height: 0.15, hills: 0.25, hill_count: 1.5, scroll: 0.0, softness: 0.03, intensity: 1.0 },
+  move: { offset_x: 0.0, offset_y: 0.0, scroll_x: 0.1, scroll_y: 0.0, wrap: true },
+  levels: { black_point: 0.3, white_point: 0.7 },
+  dim: { brightness: 0.5 },
   solid: { color: { r: 0, g: 120, b: 255, w: 0 }, intensity: 1.0 },
   gradient: {
     ramp: "bands",
@@ -479,6 +487,36 @@ export interface EffectMeta {
 // One line per effect: what it actually looks like, so picking one doesn't
 // require guessing from the name or trial-and-error preview clicks.
 export const EFFECT_META: Record<string, EffectMeta> = {
+  zone: {
+    label: "Zone",
+    category: "Fill",
+    description: "A rectangle of the rig, filled: the lower third, the two outer bars, a band across the middle. Left, Right, Bottom and Top are fractions of the rig.",
+  },
+  disc: {
+    label: "Disc",
+    category: "Fill",
+    description: "A filled round — a sun, a spot. Put its centre below the bars (Center Y under 0) with a big radius and it becomes a hill.",
+  },
+  horizon: {
+    label: "Horizon",
+    category: "Fill",
+    description: "The ground under a rolling line of hills: everything below it is lit. Give it some Scroll and the landscape goes by.",
+  },
+  move: {
+    label: "Move",
+    category: "Transform",
+    description: "Shifts the look plugged into it across or up the rig, or makes it travel with Scroll. With Wrap, what leaves one side comes back on the other.",
+  },
+  levels: {
+    label: "Levels",
+    category: "Transform",
+    description: "Dimmer than Black point goes dark, brighter than White point goes full. Close together they make a threshold: a few clouds out of a noise, a hard edge out of a soft one.",
+  },
+  dim: {
+    label: "Dim",
+    category: "Transform",
+    description: "Turns the whole look plugged into it down. Put a Wave on Brightness and it breathes.",
+  },
   solid: { label: "Solid", category: "Static", description: "A single flat, unmoving color across every pixel. The default background layer." },
   gradient: {
     label: "Gradient",
@@ -803,7 +841,22 @@ export const PARAM_LIBRARY: Record<string, ParamMeta> = {
   drift: { label: "Drift", description: "How far the field slides sideways as it moves, so the texture travels instead of only boiling in place.", min: -4, max: 4, step: 0.05 },
   octaves: { label: "Detail", description: "How many layers of noise are stacked, each finer than the last. 1 is soft blobs, 4 has grain inside the clouds.", min: 1, max: 6, step: 1 },
   contrast: { label: "Contrast", description: "Pushes the field toward its two ends. 0 leaves it soft; 1 makes it nearly two-tone, which is what turns it into a hard mask.", min: 0, max: 1, step: 0.05 },
-  radius: { label: "Radius", description: "How far out the lights run from the center point.", min: 0, max: 1, step: 0.01 },
+  radius: { label: "Radius", description: "How far it reaches from its centre. A Disc's radius is in rig heights: 0.5 reaches from the middle to the top.", min: 0, max: 2, step: 0.01 },
+  left: { label: "Left", description: "Where it starts across the rig: 0 is the leftmost bar, 1 the rightmost.", min: 0, max: 1, step: 0.01 },
+  right: { label: "Right", description: "Where it ends across the rig: 0 is the leftmost bar, 1 the rightmost.", min: 0, max: 1, step: 0.01 },
+  bottom: { label: "Bottom", description: "Where it starts up the bars: 0 is the floor end, 1 the top.", min: 0, max: 1, step: 0.01 },
+  top: { label: "Top", description: "Where it ends up the bars: 0 is the floor end, 1 the top.", min: 0, max: 1, step: 0.01 },
+  hills: { label: "Hills", description: "How far the hills rise above the ground, up the bars.", min: 0, max: 1, step: 0.01 },
+  hill_count: { label: "Hill count", description: "How many hills across the rig.", min: 0, max: 6, step: 0.1 },
+  scroll: { label: "Scroll", description: "Rig widths per second the landscape travels. Negative goes left.", min: -1, max: 1, step: 0.01 },
+  offset_x: { label: "Offset X", description: "Shifts the look across the rig, in rig widths: 0.5 moves it half way over.", min: -1, max: 1, step: 0.01 },
+  offset_y: { label: "Offset Y", description: "Shifts the look up the bars, in rig heights.", min: -1, max: 1, step: 0.01 },
+  scroll_x: { label: "Scroll X", description: "Rig widths per second it travels across. Negative goes left.", min: -1, max: 1, step: 0.01 },
+  scroll_y: { label: "Scroll Y", description: "Rig heights per second it travels up the bars. Negative goes down.", min: -1, max: 1, step: 0.01 },
+  wrap: { label: "Wrap", description: "What leaves one side comes back on the other. Off, the space it leaves is dark.", min: 0, max: 1, step: 1 },
+  black_point: { label: "Black point", description: "Light dimmer than this goes dark.", min: 0, max: 1, step: 0.01 },
+  white_point: { label: "White point", description: "Light brighter than this goes full. Close to Black point, it makes a hard edge.", min: 0, max: 1, step: 0.01 },
+  brightness: { label: "Brightness", description: "How bright the look stays: 1 untouched, 0 dark.", min: 0, max: 1, step: 0.01 },
   phase: { label: "Phase", description: "Where the lights start their turn, in turns. A quarter puts the first one above the center instead of beside it.", min: 0, max: 1, step: 0.01 },
   arms: { label: "Arms", description: "How many arms come out of the middle.", min: 1, max: 12, step: 1 },
   twist: { label: "Twist", description: "How tightly the arms wind. 0 is a plain star of straight arms; higher values coil them into a spiral.", min: -8, max: 8, step: 0.1 },
@@ -845,7 +898,7 @@ export const PARAM_LIBRARY: Record<string, ParamMeta> = {
   easing: { label: "Easing", description: "How the fade distributes its progress over the duration.", min: 0, max: 1, step: 1 },
   waveform: { label: "Waveform", description: "The shape of the cycle over time.", min: 0, max: 1, step: 1 },
   turbulence: { label: "Turbulence", description: "How much the flame flickers and distorts.", min: 0, max: 2, step: 0.01 },
-  height: { label: "Height", description: "How far up the bar the flame reaches.", min: 0, max: 1, step: 0.01 },
+  height: { label: "Height", description: "How far up the bar it reaches: the flame of a Fire, the ground at the foot of a Horizon's hills.", min: 0, max: 1, step: 0.01 },
   lean: { label: "Lean", description: "Offsets each bar's flicker so the flame sweeps sideways across the rig, like a draught through the room.", min: 0, max: 2, step: 0.01 },
   choppiness: { label: "Choppiness", description: "How rough the simulated water surface looks.", min: 0, max: 1, step: 0.01 },
   foam: { label: "Foam", description: "How much white spray glints on the crests. 0 is a glassy swell.", min: 0, max: 1, step: 0.01 },
@@ -878,8 +931,8 @@ Object.assign(PARAM_LIBRARY, {
   bounce: { label: "Bounce", description: "How far the level swings around its set point. 0 holds it steady for a static readout.", min: 0, max: 1, step: 0.01 },
   group_size: { label: "Group size", description: "Number of pixels in each alternating group.", unit: "px", min: 1, max: 60, step: 1 },
   size: { label: "Size", description: "Chase: length of the moving block, in pixels. Fireworks: how large each spark's glow is.", min: 0.1, max: 60, step: 0.1 },
-  center_x: { label: "Center X", description: "Where the rings come from across the rig: 0 is the leftmost bar, 1 the rightmost. A linear gradient pivots around this point.", min: 0, max: 1, step: 0.01 },
-  center_y: { label: "Center Y", description: "Where the rings come from up a bar: 0 is the floor end, 1 the top.", min: 0, max: 1, step: 0.01 },
+  center_x: { label: "Center X", description: "Where its centre sits across the rig: 0 is the leftmost bar, 1 the rightmost; beyond, off the rig. A linear gradient pivots around this point.", min: -1, max: 2, step: 0.01 },
+  center_y: { label: "Center Y", description: "Where its centre sits up a bar: 0 is the floor end, 1 the top; below 0, under the floor — a Disc there makes a hill.", min: -1, max: 2, step: 0.01 },
   aspect: { label: "Aspect", description: "Squashes the rings sideways. Below 1 they spread wide and flat, above 1 tall and narrow.", min: 0.1, max: 5, step: 0.05 },
   rings_per_second: { label: "Rings / sec", description: "How many rings leave the center each second.", unit: "Hz", min: 0.05, max: 10, step: 0.05 },
 });
@@ -979,7 +1032,7 @@ export function isColorEffect(effect: string) {
 
 /// Effects that draw a shape in white light, which a colour paints.
 export function isShapeEffect(effect: string) {
-  return effect in DEFAULT_PARAMS && !isColorEffect(effect) && effect !== "layers";
+  return effect in DEFAULT_PARAMS && !isColorEffect(effect) && effect !== "layers" && EFFECT_META[effect]?.category !== "Transform";
 }
 
 function isBlack(value: unknown) {

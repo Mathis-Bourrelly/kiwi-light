@@ -14,6 +14,7 @@ mod show;
 mod templates;
 mod thumbnail;
 mod timeline;
+mod transform;
 mod trigger;
 
 pub use bundle::{read_bundle, unique_name, write_bundle, Bundle, BUNDLE_KIND, BUNDLE_VERSION};
