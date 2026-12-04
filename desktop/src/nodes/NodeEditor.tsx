@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { defaultParamsFor, effectLabel, effectsByCategory, isColorEffect } from "../effectDefaults";
-import EffectThumbnail from "../EffectThumbnail";
+import EffectThumbnail, { linkedLooksChanged } from "../EffectThumbnail";
 import { useConfirm } from "../ConfirmDialog";
 import ParamsForm from "../ParamsForm";
 import { useLivePreview } from "../livePreview";
@@ -426,6 +426,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     await invoke("save_look", { ...look });
     setShowLooks((list) => list.map((l) => (l.id === id ? look : l)));
     forgetDraft();
+    linkedLooksChanged();
     emit(PRESETS_CHANGED);
     flash(`Saved "${look.name}"`);
   }

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { PRESETS_CHANGED, SEQUENCES_CHANGED } from "./nodes/NodeEditor";
 import { EffectSpec, Transition } from "./nodes/graph";
+import { linkedLooksChanged } from "./EffectThumbnail";
 
 export type Pixel = { r: number; g: number; b: number; w: number };
 export type PatchInfo = {
@@ -116,7 +117,11 @@ export function useEngine() {
       setVersion(build);
     })();
     const bump = () => setLibraryVersion((v) => v + 1);
-    const unlisten = [listen(PRESETS_CHANGED, bump), listen(SEQUENCES_CHANGED, bump)];
+    const looksChanged = () => {
+      linkedLooksChanged();
+      bump();
+    };
+    const unlisten = [listen(PRESETS_CHANGED, looksChanged), listen(SEQUENCES_CHANGED, bump)];
     return () => unlisten.forEach((p) => p.then((stop) => stop()));
   }, []);
 

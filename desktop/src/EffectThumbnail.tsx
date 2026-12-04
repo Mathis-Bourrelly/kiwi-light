@@ -29,8 +29,22 @@ const waiting = new Map<string, Array<(loop: Loop) => void>>();
 let pending: Array<{ key: string; effect: string; params: Record<string, unknown> }> = [];
 let flushScheduled = false;
 
+// A spec that links to a look of the show reads the same before and after
+// that look is edited, so its key also carries a stamp that moves each time
+// a look is saved: every linked thumbnail on screen then draws again.
+let linkStamp = 0;
+const stampListeners = new Set<() => void>();
+
+/// After a look of the show is saved or deleted: linked thumbnails redraw.
+export function linkedLooksChanged() {
+  linkStamp += 1;
+  for (const key of cache.keys()) if (key.includes("#link")) cache.delete(key);
+  stampListeners.forEach((redraw) => redraw());
+}
+
 function cacheKey(effect: string, params: Record<string, unknown>): string {
-  return `${effect}|${JSON.stringify(params)}`;
+  const text = `${effect}|${JSON.stringify(params)}`;
+  return effect === "look" || text.includes('"effect":"look"') ? `${text}#link${linkStamp}` : text;
 }
 
 function decode(strip: ThumbnailStrip, encoded: string): Loop {
@@ -152,6 +166,14 @@ interface Props {
 export default function EffectThumbnail({ effect, params }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [loop, setLoop] = useState<Loop | null>(null);
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const onChange = () => redraw((n) => n + 1);
+    stampListeners.add(onChange);
+    return () => {
+      stampListeners.delete(onChange);
+    };
+  }, []);
 
   const key = cacheKey(effect, params);
   useEffect(() => {
