@@ -40,14 +40,19 @@ function App() {
     saveShortcutEnabled(next);
   }
 
-  // Show keys: the blackout works on every page; GO and 1-9 only off the
-  // Create page, where keys edit the graph. Never while typing, nor while
-  // the settings dialog is listening for a key to rebind.
+  function openInCreate(item: string) {
+    localStorage.setItem("kiwi.create.open", item);
+    setPage("create");
+  }
+
+  // Show keys: the blackout works on every page; cue keys, GO and 1-9 only
+  // off the Create page, where keys edit the graph. Never while typing, nor
+  // while a dialog is open (one may be listening for a key to bind).
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
-      if (showSettings || showFiles) return;
+      if (showSettings || showFiles || document.querySelector(".modal-overlay")) return;
 
       if (shortcutEnabled.toggleBlackout && event.code === keymap.toggleBlackout) {
         event.preventDefault();
@@ -55,6 +60,12 @@ function App() {
         return;
       }
       if (page === "create") return;
+      const own = engine.cueList.findIndex((cue) => cue.key === event.code);
+      if (own >= 0) {
+        event.preventDefault();
+        engine.goToCue(own);
+        return;
+      }
       if (shortcutEnabled.nextCue && event.code === keymap.nextCue) {
         event.preventDefault();
         engine.nextCue();
@@ -74,7 +85,7 @@ function App() {
     <main className="app-shell">
       <TopBar engine={engine} page={page} onPage={setPage} onFiles={() => setShowFiles(true)} onSettings={() => setShowSettings(true)} />
 
-      {page === "play" && <PlayPage engine={engine} keymap={keymap} shortcutEnabled={shortcutEnabled} />}
+      {page === "play" && <PlayPage engine={engine} keymap={keymap} shortcutEnabled={shortcutEnabled} onOpenInCreate={openInCreate} />}
       {page === "create" && (
         <div className="page-create">
           <NodeEditor engine={engine} />

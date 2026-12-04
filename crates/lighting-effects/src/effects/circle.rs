@@ -168,7 +168,8 @@ mod tests {
         effect.rings_per_second = 0.0;
         effect.width = 0.0;
         let mut frame = Frame::black(100);
+        // Rendering at all is the test: a division by zero would panic.
         effect.render(&ctx_at(1.0), &mut frame);
-        assert!(frame.iter().all(|p| p.r <= 255));
+        assert_eq!(frame.len(), 100);
     }
 }

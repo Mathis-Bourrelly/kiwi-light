@@ -186,7 +186,7 @@ export default function ShowFiles({ presetsVersion, onChanged }: Props) {
         </p>
 
         {list("Cues", cues, cueSelection, "No cues yet.")}
-        {list("Presets", presets, presetSelection, "No saved presets yet.")}
+        {list("Looks", presets, presetSelection, "No looks yet.")}
         {list("Sequences", sequences, sequenceSelection, "No sequences yet.")}
 
         <div className="effect-picker">
@@ -202,7 +202,7 @@ export default function ShowFiles({ presetsVersion, onChanged }: Props) {
 
       <Panel id="files.show" title="The whole show">
         <p className="hint">
-          A show file carries everything: the patch, where every bar sits, and all the cues, presets and sequences.
+          A show file carries everything: the patch, where every bar sits, and all the cues, looks and sequences.
           Use it for a backup, or to carry a rig to another machine.
         </p>
         <div className="effect-picker">

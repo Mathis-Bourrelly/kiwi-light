@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { PRESETS_CHANGED, SEQUENCES_CHANGED } from "./nodes/NodeEditor";
+import { EffectSpec, Transition } from "./nodes/graph";
 
 export type Pixel = { r: number; g: number; b: number; w: number };
 export type PatchInfo = {
@@ -21,6 +22,19 @@ export type Diagnostics = {
   osc_error: string | null;
   osc_last_message: string | null;
   osc_messages: number;
+  last_scene: string | null;
+  last_scene_matched: boolean;
+};
+/// A button of the show. It plays the sequence if it names one, else the
+/// look it links to, else its own; its key and its OBS scene fire it.
+export type Cue = {
+  name: string;
+  effect: EffectSpec;
+  transition: Transition;
+  look?: string | null;
+  sequence?: string | null;
+  key?: string | null;
+  scene?: string | null;
 };
 /// Which build is running: the number, when it was built, and the commit it
 /// came from.
@@ -51,7 +65,8 @@ export function useEngine() {
   const [patch, setPatch] = useState<PatchInfo | null>(null);
   const [effects, setEffects] = useState<string[]>([]);
   const [version, setVersion] = useState<VersionInfo | null>(null);
-  const [cues, setCues] = useState<string[]>([]);
+  const [cueList, setCueList] = useState<Cue[]>([]);
+  const cues = cueList.map((cue) => cue.name);
   const [currentCue, setCurrentCue] = useState(0);
   const [mode, setMode] = useState<EngineMode>("simulation");
   const [blackout, setBlackoutState] = useState(false);
@@ -82,7 +97,7 @@ export function useEngine() {
       const [patchInfo, effectList, cueList, activeCue, activeMode, layout, masterValue, port, build] = await Promise.all([
         invoke<PatchInfo>("get_patch_info"),
         invoke<string[]>("list_effects"),
-        invoke<string[]>("list_cues"),
+        invoke<Cue[]>("get_cues_detailed"),
         invoke<number>("get_current_cue"),
         invoke<EngineMode>("get_mode"),
         invoke<BarPosition[]>("get_bar_layout"),
@@ -92,7 +107,7 @@ export function useEngine() {
       ]);
       setPatch(patchInfo);
       setEffects(effectList);
-      setCues(cueList);
+      setCueList(cueList);
       setCurrentCue(activeCue);
       setMode(activeMode);
       setBarLayout(layout);
@@ -130,8 +145,8 @@ export function useEngine() {
   }, []);
 
   async function refreshCues() {
-    const [cueList, activeCue] = await Promise.all([invoke<string[]>("list_cues"), invoke<number>("get_current_cue")]);
-    setCues(cueList);
+    const [cueList, activeCue] = await Promise.all([invoke<Cue[]>("get_cues_detailed"), invoke<number>("get_current_cue")]);
+    setCueList(cueList);
     setCurrentCue(activeCue);
   }
 
@@ -261,6 +276,7 @@ export function useEngine() {
     effects,
     version,
     cues,
+    cueList,
     currentCue,
     mode,
     blackout,

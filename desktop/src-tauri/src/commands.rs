@@ -1,6 +1,6 @@
 use lighting_core::Pixel;
 use lighting_engine::{
-    render_thumbnail, resolve, Cue, EffectSpec, Preset, SceneBinding, Sequence, Transition, THUMBNAIL_COLUMNS,
+    render_thumbnail, resolve, Cue, EffectSpec, Preset, Sequence, THUMBNAIL_COLUMNS,
     THUMBNAIL_ROWS,
 };
 use serde::Serialize;
@@ -60,11 +60,6 @@ pub fn preview_effect(state: State<SharedEngine>, name: String, params: Option<V
 }
 
 #[tauri::command]
-pub fn list_cues(state: State<SharedEngine>) -> Vec<String> {
-    state.lock().unwrap().timeline.cue_names().into_iter().map(str::to_string).collect()
-}
-
-#[tauri::command]
 pub fn get_current_cue(state: State<SharedEngine>) -> usize {
     state.lock().unwrap().timeline.current_index()
 }
@@ -84,51 +79,32 @@ pub fn get_cues_detailed(state: State<SharedEngine>) -> Vec<Cue> {
     state.lock().unwrap().timeline.cues().to_vec()
 }
 
-fn build_transition(transition_type: &str, duration_seconds: Option<f64>) -> Result<Transition, String> {
-    match transition_type {
-        "cut" => Ok(Transition::Cut),
-        "fade" => Ok(Transition::Fade { duration_seconds: duration_seconds.unwrap_or(0.5) }),
-        other => Err(format!("unknown transition type: {other}")),
+/// Adds a cue, or replaces the one at `index`, as the Play page edits it:
+/// what it plays (a linked look, a sequence, or its own look), its
+/// transition, its key and its OBS scene. Blank links count as none. Returns
+/// where the cue now stands.
+#[tauri::command]
+pub fn save_cue(state: State<SharedEngine>, index: Option<usize>, mut cue: Cue) -> Result<usize, String> {
+    fn blank_is_none(value: &mut Option<String>) {
+        if value.as_deref().is_some_and(|text| text.trim().is_empty()) {
+            *value = None;
+        }
     }
-}
-
-#[tauri::command]
-pub fn add_cue(
-    state: State<SharedEngine>,
-    name: String,
-    effect: String,
-    params: Option<Value>,
-    transition_type: String,
-    duration_seconds: Option<f64>,
-) -> Result<(), String> {
-    let transition = build_transition(&transition_type, duration_seconds)?;
-    let cue = Cue::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)), transition);
-    state.lock().unwrap().add_cue(cue);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn update_cue(
-    state: State<SharedEngine>,
-    index: usize,
-    name: String,
-    effect: String,
-    params: Option<Value>,
-    transition_type: String,
-    duration_seconds: Option<f64>,
-) -> Result<bool, String> {
-    let transition = build_transition(&transition_type, duration_seconds)?;
-    let mut cue = Cue::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)), transition);
+    blank_is_none(&mut cue.look);
+    blank_is_none(&mut cue.sequence);
+    blank_is_none(&mut cue.key);
+    blank_is_none(&mut cue.scene);
+    if cue.name.trim().is_empty() {
+        cue.name = "Untitled".to_string();
+    }
     let mut engine = state.lock().unwrap();
-    // The form edits the look, name and transition; what the cue links to,
-    // its key and its scene stay as they were.
-    if let Some(old) = engine.timeline.cues().get(index) {
-        cue.look = old.look.clone();
-        cue.sequence = old.sequence.clone();
-        cue.key = old.key.clone();
-        cue.scene = old.scene.clone();
+    match index {
+        Some(index) => engine.update_cue(index, cue).then_some(index).ok_or_else(|| format!("no cue {index}")),
+        None => {
+            engine.add_cue(cue);
+            Ok(engine.timeline.cues().len() - 1)
+        }
     }
-    Ok(engine.update_cue(index, cue))
 }
 
 #[tauri::command]
@@ -165,17 +141,6 @@ pub fn add_preset(state: State<SharedEngine>, name: String, effect: String, para
     // A look saved on the workbench is the user's own: keep it for every show.
     engine.keep_preset(preset.clone());
     engine.add_preset(preset);
-}
-
-#[tauri::command]
-pub fn update_preset(state: State<SharedEngine>, index: usize, name: String, effect: String, params: Option<Value>) -> bool {
-    let preset = Preset::new(name, EffectSpec::new(effect, params.unwrap_or(Value::Null)));
-    let mut engine = state.lock().unwrap();
-    let updated = engine.update_preset(index, preset.clone());
-    if updated {
-        engine.keep_preset(preset);
-    }
-    updated
 }
 
 /// Saves a look of the library — its compiled effect and the nodes it was
@@ -233,30 +198,6 @@ pub fn keep_show_preset(state: State<SharedEngine>, index: usize) -> bool {
 }
 
 #[tauri::command]
-pub fn add_my_preset_to_show(state: State<SharedEngine>, index: usize) -> Option<String> {
-    state.lock().unwrap().add_my_preset_to_show(index)
-}
-
-#[tauri::command]
-pub fn remove_my_preset(state: State<SharedEngine>, index: usize) -> bool {
-    state.lock().unwrap().remove_my_preset(index)
-}
-
-#[tauri::command]
-pub fn remove_preset(state: State<SharedEngine>, index: usize) -> bool {
-    state.lock().unwrap().remove_preset(index)
-}
-
-#[tauri::command]
-pub fn duplicate_preset(state: State<SharedEngine>, index: usize) -> bool {
-    let mut engine = state.lock().unwrap();
-    let Some(original) = engine.presets.get(index).cloned() else { return false };
-    let copy = Preset::new(format!("{} copy", original.name), original.effect);
-    engine.add_preset(copy);
-    true
-}
-
-#[tauri::command]
 pub fn get_frame(state: State<SharedEngine>) -> Vec<Pixel> {
     let mut engine = state.lock().unwrap();
     engine.render_display_frame().iter().cloned().collect()
@@ -265,11 +206,6 @@ pub fn get_frame(state: State<SharedEngine>) -> Vec<Pixel> {
 #[tauri::command]
 pub fn get_mode(state: State<SharedEngine>) -> EngineMode {
     state.lock().unwrap().mode
-}
-
-#[tauri::command]
-pub fn run_preflight(state: State<SharedEngine>) -> Vec<String> {
-    state.lock().unwrap().run_preflight()
 }
 
 #[tauri::command]
@@ -482,14 +418,10 @@ pub fn get_sequence_status(state: State<SharedEngine>) -> SequenceStatus {
     }
 }
 
+/// Does what OBS switching to this scene would do, to try a show without OBS.
 #[tauri::command]
-pub fn get_scene_bindings(state: State<SharedEngine>) -> Vec<SceneBinding> {
-    state.lock().unwrap().bindings.clone()
-}
-
-#[tauri::command]
-pub fn set_scene_bindings(state: State<SharedEngine>, bindings: Vec<SceneBinding>) {
-    state.lock().unwrap().set_bindings(bindings);
+pub fn test_scene(state: State<SharedEngine>, scene: String) -> bool {
+    state.lock().unwrap().trigger_scene(&scene)
 }
 
 /// One loop of an effect, small enough to sit on a button.
@@ -570,30 +502,6 @@ fn thumbnails(looks: &std::collections::HashMap<String, EffectSpec>, specs: Vec<
         fps: THUMBNAIL_FRAMES as f64 / THUMBNAIL_SECONDS,
         data,
     }
-}
-
-/// What is in a file, read without importing any of it.
-///
-/// An operator handed a file by someone else should be able to see what they
-/// are about to add to their show before it lands in it.
-#[derive(Serialize)]
-pub struct BundleSummary {
-    pub name: String,
-    pub cues: Vec<String>,
-    pub presets: Vec<String>,
-    pub sequences: Vec<String>,
-}
-
-#[tauri::command]
-pub fn inspect_bundle_file(state: State<SharedEngine>, path: String) -> Result<BundleSummary, String> {
-    let engine = state.lock().unwrap();
-    let bundle = engine.read_bundle_file(std::path::Path::new(&path)).map_err(|e| e.to_string())?;
-    Ok(BundleSummary {
-        name: bundle.name,
-        cues: bundle.cues.iter().map(|c| c.name.clone()).collect(),
-        presets: bundle.presets.iter().map(|p| p.name.clone()).collect(),
-        sequences: bundle.sequences.iter().map(|s| s.name.clone()).collect(),
-    })
 }
 
 #[tauri::command]

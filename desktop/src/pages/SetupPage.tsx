@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import CalibrationPanel from "../CalibrationPanel";
 import Panel from "../Panel";
 import PixelTestPanel from "../PixelTestPanel";
@@ -8,7 +7,6 @@ import { Keymap, ShortcutEnabledMap } from "../keymap";
 import { Engine } from "../useEngine";
 import Sidebar from "./Sidebar";
 
-type SceneBinding = { scene: string; sequence: string };
 type Tab = "bars" | "output" | "control";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -239,26 +237,6 @@ function OutputTab({ engine }: { engine: Engine }) {
 
 function ControlTab({ engine }: { engine: Engine }) {
   const { oscPort, diagnostics } = engine;
-  const [bindings, setBindings] = useState<SceneBinding[]>([]);
-  const [sequenceNames, setSequenceNames] = useState<string[]>([]);
-
-  // The sequence list can change on the Create page, so it is re-read.
-  useEffect(() => {
-    (async () => {
-      const [saved, sequences] = await Promise.all([
-        invoke<SceneBinding[]>("get_scene_bindings"),
-        invoke<{ name: string }[]>("get_sequences"),
-      ]);
-      setBindings(saved);
-      setSequenceNames(sequences.map((s) => s.name));
-    })();
-  }, [engine.libraryVersion]);
-
-  async function save(next: SceneBinding[]) {
-    setBindings(next);
-    await invoke("set_scene_bindings", { bindings: next });
-  }
-
   return (
     <>
       <Panel id="network.osc" title="External control (OSC)">
@@ -308,41 +286,12 @@ function ControlTab({ engine }: { engine: Engine }) {
         <p className="hint">
           No plugin? Run <code>scripts/obs_to_osc_bridge.py</code> alongside OBS instead — it forwards scene changes as <code>/scene "name"</code>.
         </p>
+        <p className="hint">
+          An OBS scene fires the cue of the same name, else the sequence of that name. When the names differ, give the cue its scene on the
+          Play page (✎ on the cue); the Test button there tries a scene without OBS.
+        </p>
       </Panel>
 
-      <Panel id="network.scenes" title="OBS scenes" badge={`${bindings.length}`}>
-        <p className="hint">
-          Only needed when the names differ: an OBS scene with no entry here already starts the cue — or the sequence — that shares its name.
-          Entries here become cues the next time the show opens.
-        </p>
-        <ul className="cue-editor-list">
-          {bindings.map((binding, index) => (
-            <li key={index}>
-              <input
-                value={binding.scene}
-                placeholder="OBS scene name"
-                onChange={(e) => save(bindings.map((b, i) => (i === index ? { ...b, scene: e.currentTarget.value } : b)))}
-              />
-              <span className="binding-arrow">→</span>
-              <select value={binding.sequence} onChange={(e) => save(bindings.map((b, i) => (i === index ? { ...b, sequence: e.currentTarget.value } : b)))}>
-                {!sequenceNames.includes(binding.sequence) && <option value={binding.sequence}>{binding.sequence}</option>}
-                {sequenceNames.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-              <div className="cue-row-buttons">
-                <button onClick={() => save(bindings.filter((_, i) => i !== index))}>Delete</button>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <button onClick={() => save([...bindings, { scene: "", sequence: sequenceNames[0] ?? "" }])} disabled={sequenceNames.length === 0}>
-          Add scene binding
-        </button>
-        {sequenceNames.length === 0 && <p className="hint">Create a sequence on the Create page first.</p>}
-      </Panel>
     </>
   );
 }

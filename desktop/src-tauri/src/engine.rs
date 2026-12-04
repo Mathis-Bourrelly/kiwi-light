@@ -121,6 +121,10 @@ pub struct Diagnostics {
     /// quickest way to tell "OBS is not sending" from "the name does not match".
     pub osc_last_message: Option<String>,
     pub osc_messages: u64,
+    /// The last OBS scene asked for, from OBS or the Test button, and whether
+    /// a cue or a sequence answered it.
+    pub last_scene: Option<String>,
+    pub last_scene_matched: bool,
 }
 
 pub struct EngineState {
@@ -346,32 +350,6 @@ impl EngineState {
     pub fn keep_show_preset(&mut self, index: usize) -> bool {
         let Some(preset) = self.presets.get(index).cloned() else { return false };
         self.keep_preset(preset);
-        true
-    }
-
-    /// Puts one of My presets into the show, so cues can use it. Returns the
-    /// name it has in the show: numbered if the show already has another
-    /// preset of that name, unchanged if the show already holds this very look.
-    pub fn add_my_preset_to_show(&mut self, index: usize) -> Option<String> {
-        let mut preset = self.my_presets.get(index).cloned()?;
-        if self.presets.iter().any(|existing| same_preset(existing, &preset)) {
-            return Some(preset.name);
-        }
-        let taken: Vec<String> = self.presets.iter().map(|p| p.name.clone()).collect();
-        preset.name = unique_name(&taken, &preset.name);
-        let name = preset.name.clone();
-        self.add_preset(preset);
-        Some(name)
-    }
-
-    /// Forgets one of My presets. Shows that already hold a copy keep it.
-    pub fn remove_my_preset(&mut self, index: usize) -> bool {
-        if index >= self.my_presets.len() {
-            return false;
-        }
-        self.my_presets.remove(index);
-        self.persist_my_presets();
-        self.sync_library();
         true
     }
 
@@ -723,6 +701,13 @@ impl EngineState {
     /// binding, then a sequence of the same name: no configuration at all
     /// when the names line up.
     pub fn trigger_scene(&mut self, scene: &str) -> bool {
+        let matched = self.fire_scene(scene);
+        self.diagnostics.last_scene = Some(scene.trim().to_string());
+        self.diagnostics.last_scene_matched = matched;
+        matched
+    }
+
+    fn fire_scene(&mut self, scene: &str) -> bool {
         let cue = self.timeline.cues().iter().position(|cue| cue.scene.is_some() && cue.answers_scene(scene));
         if let Some(index) = cue {
             self.timeline.go_to(index);
@@ -744,6 +729,8 @@ impl EngineState {
         self.play_sequence(index)
     }
 
+    /// Old shows carry bindings; new ones give the cue its scene.
+    #[cfg(test)]
     pub fn set_bindings(&mut self, bindings: Vec<SceneBinding>) {
         self.bindings = bindings;
         self.persist_show();
@@ -1073,21 +1060,6 @@ mod tests {
     }
 
     #[test]
-    fn adding_my_preset_to_a_show_numbers_a_clashing_name_and_skips_a_copy() {
-        let (_dir, mut state) = engine();
-        let shown = state.presets.len();
-        state.keep_preset(look("Pink", (255, 128, 192)));
-
-        assert_eq!(state.add_my_preset_to_show(0).as_deref(), Some("Pink"));
-        assert_eq!(state.add_my_preset_to_show(0).as_deref(), Some("Pink"));
-        assert_eq!(state.presets.len(), shown + 1);
-
-        state.keep_preset(look("Pink", (255, 0, 128)));
-        assert_eq!(state.add_my_preset_to_show(0).as_deref(), Some("Pink (2)"));
-        assert_eq!(state.add_my_preset_to_show(9), None);
-    }
-
-    #[test]
     fn my_presets_start_with_the_ones_the_user_made_not_the_built_in_ones() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("show.lighting");
@@ -1098,19 +1070,6 @@ mod tests {
         let next = EngineState::from_path(path);
         let names: Vec<&str> = next.my_presets.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, vec!["Pink"]);
-    }
-
-    #[test]
-    fn removing_one_of_my_presets_leaves_the_show_alone() {
-        let (_dir, mut state) = engine();
-        state.keep_preset(look("Pink", (255, 128, 192)));
-        state.add_my_preset_to_show(0);
-        let shown = state.presets.len();
-
-        assert!(state.remove_my_preset(0));
-        assert!(!state.remove_my_preset(0));
-        assert!(state.my_presets.is_empty());
-        assert_eq!(state.presets.len(), shown);
     }
 
     fn engine() -> (tempfile::TempDir, EngineState) {
