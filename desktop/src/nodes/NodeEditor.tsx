@@ -988,16 +988,20 @@ Used by ${users.join(", ")}: those parts go dark.` : "";
       item("random", "Random", "A new random number or colour every few seconds"),
       item("wave", "Wave", "Swings a number between two values over a few seconds"),
     ];
-    const presets: LibItem[] = looks.map((look, i) => ({
-      key: `preset-${i}`,
-      kind: "effect",
-      label: look.name,
-      title: "My preset · comes in as a copy of its nodes",
-      thumb: look.effect,
-      build: (x, y) => copyOfLook(look, x, y) ?? nodesFromSpec(look.effect, look.name, x, y),
-    }));
+    // A kept look the show already has is in the Looks list: not twice.
+    const inShow = new Set(showLooks.map((l) => l.name.trim().toLowerCase()));
+    const presets: LibItem[] = looks
+      .filter((look) => !inShow.has(look.name.trim().toLowerCase()))
+      .map((look) => ({
+        key: `preset-${look.id}`,
+        kind: "effect",
+        label: look.name,
+        title: "My preset · comes in as a copy of its nodes",
+        thumb: look.effect,
+        build: (x, y) => copyOfLook(look, x, y) ?? nodesFromSpec(look.effect, look.name, x, y),
+      }));
     return { combine, modifiers, presets };
-  }, [looks]);
+  }, [looks, showLooks]);
 
   /// The show's looks: clicked, one opens; dragged into another look or a
   /// sequence, it comes in linked.
