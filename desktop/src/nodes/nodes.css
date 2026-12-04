@@ -1444,6 +1444,32 @@ body.ne-grabbing * {
   white-space: nowrap;
 }
 
+/* Delete, on the row: shown while the pointer is over it. */
+.ne-root .ne-doc-remove {
+  flex: none;
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-muted);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.ne-root .ne-doc:hover .ne-doc-remove {
+  visibility: visible;
+}
+
+.ne-root .ne-doc-remove:hover {
+  color: #fff;
+  background: var(--ne-danger);
+}
+
 .ne-root .ne-doc:hover {
   background: var(--bg-hover);
 }

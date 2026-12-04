@@ -492,15 +492,30 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
     await createLook(`${effectLabel(shape)} ${effectLabel(colour).toLowerCase()}`, separate(g));
   }
 
-  async function removeLook() {
-    if (!lookId || !window.confirm(`Delete the look "${savedName(name)}"? Cues and sequences linked to it go dark.`)) return;
-    dirty.current = false;
-    await invoke("remove_look", { id: lookId });
+  /// Deletes a look of the show, open or not, after saying what uses it.
+  async function removeLook(id: string | null = lookId) {
+    const look = showLooks.find((l) => l.id === id);
+    if (!id || !look) return;
+    const cues = engine?.cueList.filter((c) => c.look === id).length ?? 0;
+    const linked = `"id":"${id}"`;
+    const users = [
+      cues > 0 && `${cues} cue${cues > 1 ? "s" : ""}`,
+      ...sequences.filter((s) => s.steps.some((st) => st.look === id) || JSON.stringify(s.graph ?? {}).includes(linked)).map((s) => `"${s.name}"`),
+      ...showLooks.filter((l) => l.id !== id && JSON.stringify(l).includes(linked)).map((l) => `"${l.name}"`),
+    ].filter(Boolean);
+    const warning = users.length > 0 ? `
+
+Used by ${users.join(", ")}: those parts go dark.` : "";
+    if (!window.confirm(`Delete the look "${look.name}"?${warning}`)) return;
+    if (id === lookId) {
+      dirty.current = false;
+      setLookId(null);
+      state.current.lookId = null;
+      setGraph(null);
+    }
+    await invoke("remove_look", { id });
     await loadLibrary();
     emit(PRESETS_CHANGED);
-    setLookId(null);
-    state.current.lookId = null;
-    setGraph(null);
   }
 
   async function duplicateLook() {
@@ -1836,7 +1851,7 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
                 Keep in My presets
               </button>
             )}
-            <button className="ne-btn danger" onClick={lookId ? removeLook : removeSequence}>
+            <button className="ne-btn danger" onClick={lookId ? () => removeLook() : removeSequence}>
               Delete
             </button>
           </div>
@@ -2114,6 +2129,17 @@ export default function NodeEditor({ engine }: { engine?: Engine }) {
               >
                 {item.thumb && <EffectThumbnail effect={item.thumb.effect} params={item.thumb.params ?? {}} />}
                 <span>{item.label}</span>
+                <button
+                  className="ne-doc-remove"
+                  title={`Delete the look "${item.label}"`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeLook(item.key.slice("look-".length));
+                  }}
+                >
+                  ✕
+                </button>
               </div>
             ))}
             {showItems.length === 0 && <p className="ne-hint">No looks yet: make one with ⚡ Quick.</p>}
