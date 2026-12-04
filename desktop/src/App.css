@@ -21,6 +21,8 @@
   --accent: #007acc;
   --accent-strong: #0e639c;
   --accent-strong-hover: #1177bb;
+  /* The node editor's orange: the colour of what is selected and playing. */
+  --accent-warm: #ff8a3d;
 
   --danger: #f14c4c;
   --danger-strong: #c3323b;
@@ -73,42 +75,136 @@ body,
   overflow: hidden;
 }
 
-/* ---------- Titlebar ---------- */
+/* ---------- Top bar: pages, what is playing, master, blackout ---------- */
 
-.titlebar {
+.topbar {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 32px;
-  padding: 0 14px;
-  background-color: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
+  gap: 18px;
+  height: 46px;
+  padding: 0 12px;
+  background: linear-gradient(#202024, #19191c);
+  border-bottom: 1px solid #000;
 }
 
-.titlebar-brand {
+.topbar-brand {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-weight: 800;
+  letter-spacing: 0.18em;
   color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.topbar-pages {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.topbar-page {
+  padding: 5px 16px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.topbar-page:hover {
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.topbar-page.on {
+  color: #111;
+  background: var(--accent-warm);
+}
+
+.topbar-playing {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.topbar-playing-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+}
+
+.topbar-dot.live {
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-master {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-muted);
+}
+
+.topbar-master input[type="range"] {
+  width: 150px;
+  accent-color: var(--accent-warm);
+}
+
+.topbar-value {
+  min-width: 34px;
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.topbar .status-chip {
+  border: 1px solid var(--border);
+  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* The node editor fills the page under the top bar. */
+.page-create {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .titlebar-logo {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-}
-
-.titlebar-status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
-  font-size: 11px;
-  color: var(--fg-muted);
 }
 
 .status-chip {
@@ -118,14 +214,6 @@ body,
   padding: 2px 7px;
   border-radius: var(--radius);
   background-color: rgba(255, 255, 255, 0.04);
-}
-
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--success);
-  flex-shrink: 0;
 }
 
 .status-chip.mode-simulation {
@@ -140,44 +228,6 @@ body,
 .status-chip.mode-live {
   color: var(--danger);
   font-weight: 700;
-}
-
-/* ---------- Toolbar (Master / Blackout) ---------- */
-
-.toolbar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 8px 14px;
-  background-color: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-}
-
-.toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.toolbar-group label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--fg-muted);
-}
-
-.toolbar-group input[type="range"] {
-  width: min(40vw, 260px);
-  accent-color: var(--accent);
-}
-
-.toolbar-value {
-  font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
-  font-size: 12px;
-  min-width: 36px;
 }
 
 /* ---------- Buttons & inputs ---------- */
@@ -569,10 +619,6 @@ section h2 {
   gap: 0.4rem;
 }
 
-.effect-filter {
-  width: 100%;
-}
-
 .cue-row-buttons {
   display: flex;
   gap: 0.2rem;
@@ -719,20 +765,6 @@ details[open] summary {
   line-height: 1.4;
   background-color: rgba(255, 255, 255, 0.03);
   border-left: 2px solid var(--accent);
-}
-
-.category-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-  width: 100%;
-}
-
-.category-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  align-items: stretch;
 }
 
 .category-label {
@@ -1127,12 +1159,10 @@ details[open] summary {
   width: 90px;
 }
 
-
 .rig2d-floor {
   stroke: var(--border);
   stroke-width: 1.5;
 }
-
 
 .rig2d-column-label {
   fill: var(--fg-faint);
@@ -1167,7 +1197,6 @@ details[open] summary {
   stroke: var(--accent);
   stroke-width: 2;
 }
-
 
 .rig2d-bar-label {
   fill: var(--fg-faint);
@@ -1210,7 +1239,6 @@ details[open] summary {
   gap: 6px;
 }
 
-
 /* --- Grid view: the whole rig flattened into one matrix ---------------- */
 
 .riggrid-scroll {
@@ -1230,7 +1258,6 @@ details[open] summary {
 .riggrid-label {
   fill: var(--fg-muted);
 }
-
 
 .riggrid-bar {
   cursor: pointer;
@@ -1258,44 +1285,9 @@ details[open] summary {
   cursor: pointer;
 }
 
-/* Preset rows open their editor: the whole name area is the target, not a
-   separate "Edit" button, so a preset behaves like something you click on. */
-.cue-editor-open {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex: 1;
-  min-width: 0;
-  padding: 2px 0;
-  background: none;
-  border: none;
-  text-align: left;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.cue-editor-open:hover .cue-editor-name {
-  color: #ffffff;
-}
-
 .cue-editor-list li.selected {
   background-color: var(--bg-hover);
   box-shadow: inset 2px 0 0 #4aa3ff;
-}
-
-/* The editor sits below the lists rather than inside them, so switching from
-   one look to another does not reflow the row you just clicked. */
-.preset-editor h2 {
-  display: flex;
-  align-items: center;
-}
-
-/* An unsaved edit is live on the rig but not stored — the dot is the only
-   thing telling the operator that closing now loses it. */
-.preset-dirty {
-  color: #ffb648;
-  font-size: 14px;
 }
 
 .preset-saved {
@@ -1306,33 +1298,6 @@ details[open] summary {
   text-transform: none;
 }
 
-/* ---------- Effect thumbnails ----------
-   A looping miniature of the effect itself, rendered offscreen by the engine.
-   The buttons are sized around the strip, so the wall reads as a set of looks
-   rather than a list of words. */
-
-.effect-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 0.4rem;
-}
-
-.effect-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  padding: 4px 4px 5px;
-}
-
-.effect-tile-name {
-  font-size: 11px;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .effect-thumb {
   display: block;
   width: 100%;
@@ -1341,132 +1306,6 @@ details[open] summary {
   /* Black backing, so an effect that leaves pixels dark looks switched off
      rather than transparent. */
   background-color: #000000;
-}
-
-/* On a preset row the strip is an inline badge next to the name. */
-.cue-editor-open .effect-thumb {
-  width: 62px;
-  height: 24px;
-  flex: none;
-}
-
-/* ---------- Sequences (Shows tab) ---------- */
-
-/* What is playing right now, pinned above the list — including a sequence
-   somebody else started from OBS. */
-.sequence-now {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  padding: 7px 10px;
-  margin-bottom: 0.6rem;
-  border: 1px solid var(--accent-strong);
-  border-radius: var(--radius);
-  background-color: rgba(74, 163, 255, 0.08);
-}
-
-.sequence-now-name {
-  font-weight: 600;
-}
-
-.sequence-now-step {
-  font-size: 11px;
-  color: var(--fg-faint);
-}
-
-.sequence-progress {
-  flex: 1;
-  min-width: 80px;
-  height: 4px;
-  border-radius: 2px;
-  background-color: var(--bg-input);
-  overflow: hidden;
-}
-
-.sequence-progress-fill {
-  height: 100%;
-  background-color: var(--accent-strong);
-  /* Follows the 250 ms status poll rather than jumping between readings. */
-  transition: width 0.25s linear;
-}
-
-.step-list {
-  list-style: none;
-  margin: 0.4rem 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.step-list li {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 3px 4px;
-  border-radius: var(--radius);
-}
-
-.step-list li.selected {
-  background-color: var(--bg-hover);
-  box-shadow: inset 2px 0 0 #4aa3ff;
-}
-
-.step-open {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex: 1;
-  min-width: 0;
-  padding: 2px 0;
-  background: none;
-  border: none;
-  text-align: left;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.step-number {
-  flex: none;
-  width: 18px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--fg-faint);
-  text-align: right;
-}
-
-.step-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.step-open .effect-thumb {
-  width: 62px;
-  height: 24px;
-  flex: none;
-}
-
-/* The selected step's own settings, set apart from the list above it. */
-.step-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background-color: var(--bg-panel);
-}
-
-.step-detail h3 {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--fg-faint);
 }
 
 /* OSC link state: green while the port is open, red when something else has
@@ -1637,149 +1476,9 @@ details[open] summary {
   margin-bottom: 0;
 }
 
-/* The two lists that grow without limit get their own scroll instead of
-   pushing everything below them off the screen. */
-.category-groups {
-  max-height: 46vh;
-  overflow-y: auto;
-}
-
 .panel-body > .cue-editor-list {
   max-height: 34vh;
   overflow-y: auto;
-}
-
-/* ---------- Workbench ----------
-   Docked beside the rig rather than inside a tab: a look being built has to
-   survive going off to look at something else. Browsing borrows the rig; the
-   draft stays here. */
-
-.workbench {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  background-color: var(--bg-elevated);
-  overflow: hidden;
-}
-
-.workbench-resizer {
-  flex-shrink: 0;
-  width: 5px;
-  margin: 0 -2px;
-  background-color: var(--border);
-  cursor: col-resize;
-  position: relative;
-  z-index: 1;
-}
-
-.workbench-resizer:hover,
-.workbench-resizer:active {
-  background-color: var(--accent);
-}
-
-.workbench-header {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 8px 10px;
-  background-color: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-}
-
-.workbench-title {
-  flex: 1;
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--fg-muted);
-}
-
-.workbench-collapse {
-  padding: 1px 7px;
-  font-size: 13px;
-  line-height: 1.1;
-}
-
-.workbench-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-/* What is on the bench right now, pinned at the top of it. */
-.workbench-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.workbench-heading .effect-thumb {
-  width: 62px;
-  height: 26px;
-  flex: none;
-}
-
-.workbench-heading-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.workbench-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Folded away, it leaves a tab against the right edge to bring it back. */
-.workbench-reopen {
-  flex-shrink: 0;
-  align-self: stretch;
-  padding: 0 4px;
-  border-radius: 0;
-  border-top: none;
-  border-right: none;
-  border-bottom: none;
-  writing-mode: vertical-rl;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-/* The ＋ that takes an effect to the workbench, tucked in the tile's corner. */
-.effect-tile-wrap {
-  position: relative;
-  display: flex;
-}
-
-.effect-tile-wrap .effect-tile {
-  flex: 1;
-  min-width: 0;
-}
-
-.tile-to-workbench {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 1.3;
-  opacity: 0;
-  background-color: rgba(20, 20, 22, 0.85);
-}
-
-.effect-tile-wrap:hover .tile-to-workbench,
-.tile-to-workbench:focus-visible {
-  opacity: 1;
 }
 
 /* With the workbench docked, the viewport is narrower and this toolbar has to
@@ -1936,368 +1635,3 @@ details[open] summary {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Shows: a chain of nodes ----------
-   The show is drawn down the right-hand column as a wire from Start to the
-   ending: a node per look, and on the wire before each one the small module
-   saying how it comes in. Everything is a direct click or a drag. */
-
-.show-dock {
-  display: flex;
-  flex-direction: column;
-}
-
-.show-column {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.show-head {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 10px 12px;
-  background-color: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-}
-
-.show-name {
-  font-size: 15px;
-  font-weight: 600;
-  background: transparent;
-  border-color: transparent;
-}
-
-.show-name:hover,
-.show-name:focus {
-  border-color: var(--border);
-  background-color: var(--bg-input);
-}
-
-.show-head-row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.show-head-row .hint {
-  margin: 0;
-}
-
-.shows-hint {
-  margin: 0.2rem 0.8rem;
-}
-
-.show-flow {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  padding: 14px 14px 24px;
-  transition: background-color 0.15s;
-}
-
-.show-flow.receiving {
-  background-color: rgba(0, 122, 204, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(0, 122, 204, 0.5);
-}
-
-.flow-empty {
-  margin: auto;
-  padding: 18px;
-  text-align: center;
-  color: var(--fg-faint);
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-}
-
-.flow-link .flow-empty {
-  margin: 4px 0;
-}
-
-/* Start and the ending: the two ends of the wire. */
-.flow-terminal {
-  align-self: center;
-  padding: 4px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background-color: var(--bg-panel);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fg-muted);
-}
-
-button.flow-ending:hover {
-  border-color: var(--accent);
-  color: var(--fg);
-}
-
-/* The wire between two nodes, with its transition module sitting on it. */
-.flow-link {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-height: 46px;
-  justify-content: center;
-}
-
-.flow-link::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  margin-left: -1px;
-  background: linear-gradient(var(--fg-faint), var(--fg-faint)) center / 2px 100% no-repeat;
-  opacity: 0.6;
-}
-
-.flow-link-end {
-  min-height: 30px;
-}
-
-.flow-transition {
-  position: relative;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #cfe8ff;
-  background-color: #17344d;
-  border-color: #2f6a99;
-}
-
-.flow-transition.cut {
-  color: var(--fg-muted);
-  background-color: var(--bg-panel);
-  border-color: var(--border);
-}
-
-.flow-transition:hover {
-  border-color: var(--accent);
-}
-
-/* Where a dragged look will land. */
-.flow-drop-marker {
-  position: relative;
-  align-self: stretch;
-  height: 4px;
-  margin: 3px 0;
-  border-radius: 2px;
-  background-color: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
-}
-
-/* A node: one look of the show. */
-.flow-node {
-  position: relative;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background-color: var(--bg-panel);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
-.flow-node.open {
-  border-color: var(--accent);
-}
-
-.flow-node.playing {
-  border-color: var(--success);
-  box-shadow: 0 0 0 1px var(--success), 0 0 14px rgba(63, 185, 80, 0.35);
-}
-
-.flow-node.dragged {
-  opacity: 0.35;
-}
-
-.flow-node-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 6px 8px;
-  cursor: grab;
-  user-select: none;
-}
-
-.flow-node-head .effect-thumb {
-  width: 56px;
-  height: 26px;
-  flex: none;
-}
-
-.flow-node-number {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--fg-muted);
-  background-color: var(--bg-input);
-}
-
-.flow-node-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.flow-node-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.flow-node-meta {
-  font-size: 10.5px;
-  color: var(--fg-faint);
-}
-
-.flow-hold {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-}
-
-.flow-hold.go {
-  color: #ffb648;
-  border-color: #6b5020;
-}
-
-.flow-node-tools {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.flow-node:hover .flow-node-tools,
-.flow-node.open .flow-node-tools {
-  opacity: 1;
-}
-
-.flow-node-tools button {
-  padding: 1px 6px;
-  font-size: 11px;
-}
-
-.flow-node-progress {
-  height: 3px;
-  margin: 0 8px 6px;
-  border-radius: 2px;
-  background-color: var(--bg-input);
-  overflow: hidden;
-}
-
-.flow-node-progress > div {
-  height: 100%;
-  background-color: var(--success);
-}
-
-.flow-node-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--border);
-}
-
-.flow-detail-row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 11px;
-  color: var(--fg-muted);
-}
-
-.flow-detail-row input {
-  width: 58px;
-}
-
-.flow-detail-row label:not(:first-child) {
-  margin-left: 0.6rem;
-}
-
-/* Palette tiles: pressed and dragged, so they act like objects. */
-.look-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px 4px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background-color: var(--bg-input);
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-}
-
-.look-tile:hover {
-  border-color: var(--accent);
-}
-
-.drag-ghost {
-  position: fixed;
-  z-index: 1000;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px 4px 4px;
-  transform: translate(-30%, -50%) rotate(-2deg);
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background-color: var(--bg-panel);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.drag-ghost .effect-thumb {
-  width: 56px;
-  height: 24px;
-}
-
-body.dragging-look,
-body.dragging-look * {
-  cursor: grabbing !important;
-  user-select: none;
-}
-
-.nodes-open {
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-/* A show built in the Nodes window: listed here, edited there. */
-.node-show-steps {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: left;
-}
-
-.node-show-steps li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.node-show-steps .effect-thumb {
-  width: 56px;
-  height: 22px;
-  flex: none;
-}

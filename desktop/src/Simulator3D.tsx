@@ -47,6 +47,9 @@ interface Props {
   /** How much atmosphere to add, 0 (raw, no post-processing) to 1.5. Drives
    * both the bloom pass and the haze around each bar. */
   glow: number;
+  /** Bars can be selected but not moved or turned: the Play page shows the
+   * rig, the Setup page arranges it. */
+  locked?: boolean;
 }
 
 // Real hardware bars are 1m long regardless of pixel count, so pixel spacing
@@ -342,6 +345,7 @@ export default function Simulator3D({
   rotateKeys,
   rotateEnabled,
   objectRotateEnabled,
+  locked = false,
   selectedBar,
   onSelectBar,
   glow,
@@ -354,6 +358,8 @@ export default function Simulator3D({
   const rotateKeysRef = useRef(rotateKeys);
   const rotateEnabledRef = useRef(rotateEnabled);
   const objectRotateEnabledRef = useRef(objectRotateEnabled);
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
   const onSelectBarRef = useRef(onSelectBar);
   // Set by the scene-setup effect below so the outliner (selectedBar prop)
   // can drive selection in the 3D view without forcing a full scene rebuild.
@@ -665,6 +671,7 @@ export default function Simulator3D({
       const group = draggables[index].group;
 
       select(index);
+      if (lockedRef.current) return;
 
       const viewDirection = new THREE.Vector3();
       camera.getWorldDirection(viewDirection);
@@ -752,7 +759,7 @@ export default function Simulator3D({
           return;
       }
 
-      if (!objectRotateEnabledRef.current) return;
+      if (!objectRotateEnabledRef.current || lockedRef.current) return;
       if (selectedIndex === null) return;
       let direction = 0;
       if (event.key === "a" || event.key === "A") direction = -1;

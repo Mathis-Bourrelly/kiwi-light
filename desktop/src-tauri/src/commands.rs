@@ -211,25 +211,6 @@ pub fn duplicate_preset(state: State<SharedEngine>, index: usize) -> bool {
     true
 }
 
-/// Opens the node editor in a window of its own, or brings it forward if it
-/// is already open. Async: on Windows a window built from a synchronous
-/// command deadlocks the webview.
-#[tauri::command]
-pub async fn open_node_editor(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::Manager;
-    if let Some(window) = app.get_webview_window("nodes") {
-        let _ = window.unminimize();
-        return window.set_focus().map_err(|e| e.to_string());
-    }
-    tauri::WebviewWindowBuilder::new(&app, "nodes", tauri::WebviewUrl::App("index.html".into()))
-        .title("Kiwi Light — Nodes")
-        .inner_size(1600.0, 940.0)
-        .min_inner_size(1100.0, 650.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 pub fn get_frame(state: State<SharedEngine>) -> Vec<Pixel> {
     let mut engine = state.lock().unwrap();

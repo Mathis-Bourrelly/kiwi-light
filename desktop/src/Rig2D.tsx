@@ -13,6 +13,8 @@ interface Props {
   snapping: boolean;
   /** Side of one LED square, in real screen pixels — the view's zoom. */
   pixelSize: number;
+  /** Bars can be selected but not dragged. */
+  locked?: boolean;
 }
 
 // Kept in step with Simulator3D: bars are 1m, so a bar at y = 1.0 sits exactly
@@ -70,6 +72,7 @@ export default function Rig2D({
   selectedBar,
   onSelectBar,
   onMoveBar,
+  locked = false,
   snapping,
   pixelSize,
 }: Props) {
@@ -151,6 +154,7 @@ export default function Rig2D({
   function onBarPointerDown(event: React.PointerEvent, index: number) {
     event.preventDefault();
     onSelectBar(index);
+    if (locked) return;
     const world = pointerToWorld(event);
     dragOffset.current = { x: world.x - barLayout[index].x, y: world.y - barLayout[index].y };
     setDraft({ index, x: barLayout[index].x, y: barLayout[index].y, z: barLayout[index].z });

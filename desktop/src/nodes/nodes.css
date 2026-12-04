@@ -26,7 +26,7 @@
   --ne-warn: #ffb648;
   --ne-danger: #ff5a5f;
 
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
@@ -83,28 +83,6 @@
   background: linear-gradient(#16171b, #111215);
   border-bottom: 1px solid #000;
   box-shadow: 0 1px 0 var(--border-soft);
-}
-
-.ne-brand {
-  flex: none;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.22em;
-  color: var(--fg-muted);
-}
-
-.ne-brand b {
-  color: var(--fg);
-}
-
-.ne-brand i {
-  margin-left: 6px;
-  padding: 2px 6px;
-  font-style: normal;
-  font-weight: 700;
-  color: #111;
-  background: var(--accent);
-  border-radius: 3px;
 }
 
 .ne-tabs {
@@ -345,17 +323,6 @@
   opacity: 0.85;
 }
 
-.ne-wire.flow {
-  stroke: var(--ne-flow);
-  stroke-width: 2.6;
-  stroke-dasharray: 9 5;
-}
-
-.ne-wire.flow.live {
-  stroke: var(--ne-live);
-  animation: ne-flow 0.6s linear infinite;
-}
-
 .ne-wire.selected {
   stroke: #ffffff;
   opacity: 1;
@@ -395,10 +362,6 @@
 
 .ne-kind-effect { --ne-kind: #3ec1b5; }
 .ne-kind-mix { --ne-kind: #a77bff; }
-.ne-kind-start { --ne-kind: #46e07a; }
-.ne-kind-step { --ne-kind: #5c9dff; }
-.ne-kind-cue { --ne-kind: #ff6b57; }
-
 .ne-node.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), 0 8px 22px rgba(0, 0, 0, 0.6);
@@ -503,33 +466,17 @@
   border-color: var(--ne-look);
 }
 
-.ne-port.flow {
-  border-color: var(--ne-flow);
-  border-radius: 2px;
-  transform: rotate(45deg);
-}
-
 .ne-port.plugged.look {
   background: var(--ne-look);
-}
-
-.ne-port.plugged.flow {
-  background: var(--ne-flow);
 }
 
 .ne-port:hover {
   transform: scale(1.35);
 }
 
-.ne-port.flow:hover {
-  transform: rotate(45deg) scale(1.35);
-}
-
 /* While a wire is drawn, the ports it could plug into light up. */
 .ne-canvas.connecting-look.from-out .ne-port.look.in,
-.ne-canvas.connecting-look.from-in .ne-port.look.out,
-.ne-canvas.connecting-flow.from-out .ne-port.flow.in,
-.ne-canvas.connecting-flow.from-in .ne-port.flow.out {
+.ne-canvas.connecting-look.from-in .ne-port.look.out {
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15), 0 0 10px currentColor;
   background: #fff;
 }
@@ -563,15 +510,6 @@
   width: 100%;
   height: 100%;
   border-radius: 0;
-}
-
-.ne-node-progress {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--ne-live);
-  box-shadow: 0 0 6px var(--ne-live);
 }
 
 .ne-banner,
@@ -808,11 +746,6 @@ body.ne-grabbing,
 body.ne-grabbing * {
   cursor: grabbing !important;
 }
-
-.ne-tile-step { --ne-kind: #5c9dff; }
-.ne-tile-cue { --ne-kind: #ff6b57; }
-.ne-tile-start { --ne-kind: #46e07a; }
-.ne-tile-mix { --ne-kind: #a77bff; }
 
 /* ---------- modifiers and value wires ---------- */
 

@@ -279,7 +279,6 @@ export default function NodeEditor() {
   }
 
   useEffect(() => {
-    document.title = "Kiwi Light — Nodes";
     (async () => {
       const list = await loadSequences();
       const first = list.findIndex((s) => s.graph);
@@ -1745,9 +1744,6 @@ export default function NodeEditor() {
   return (
     <div className="ne-root">
       <header className="ne-topbar">
-        <span className="ne-brand">
-          KIWI<b>LIGHT</b> <i>NODES</i>
-        </span>
         <nav className="ne-tabs">
           {sequences.map((s, i) => (
             <button
