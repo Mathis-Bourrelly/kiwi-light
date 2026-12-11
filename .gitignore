@@ -2,7 +2,8 @@
 /target/
 
 # Built executables copied out for distribution — build artifacts, not source
-/EXPORT/
+/EXPORT/*
+!/EXPORT/DEMO_show.lighting
 
 # Runtime-persisted show data (patch/rig/cues/presets) — not source, regenerated on first run
 /show.lighting
@@ -15,3 +16,4 @@ __pycache__/
 
 # The personal preset library kept across shows, saved beside show.lighting in dev
 /my_presets.json
+CL-104PS manuals2.4.pdf

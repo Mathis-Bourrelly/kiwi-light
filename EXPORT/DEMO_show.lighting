@@ -1,0 +1,3466 @@
+{
+  "schema_version": 1,
+  "name": "Kiwi Light show",
+  "patch": {
+    "bars": 11,
+    "pixels_per_bar": 10,
+    "pixel_format": "RGBW",
+    "color_order": "RGBW",
+    "pixel_direction": "forward",
+    "first_universe": 0,
+    "calibration": {
+      "gamma": 2.2,
+      "red": 1.0,
+      "green": 1.0,
+      "blue": 1.0,
+      "white": 1.0,
+      "white_mix": 1.0
+    }
+  },
+  "rig": {
+    "bars": [
+      {
+        "id": 1,
+        "pixel_count": 10,
+        "x": -1.75,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": false
+      },
+      {
+        "id": 2,
+        "pixel_count": 10,
+        "x": -1.45,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": true
+      },
+      {
+        "id": 3,
+        "pixel_count": 10,
+        "x": -1.1,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": false
+      },
+      {
+        "id": 4,
+        "pixel_count": 10,
+        "x": -0.75,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": true
+      },
+      {
+        "id": 5,
+        "pixel_count": 10,
+        "x": -0.45,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": false
+      },
+      {
+        "id": 6,
+        "pixel_count": 10,
+        "x": -0.1,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": true
+      },
+      {
+        "id": 7,
+        "pixel_count": 10,
+        "x": 0.25186652,
+        "z": 0.00529684,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": false
+      },
+      {
+        "id": 8,
+        "pixel_count": 10,
+        "x": 0.6,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": true
+      },
+      {
+        "id": 9,
+        "pixel_count": 10,
+        "x": 0.95,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": false
+      },
+      {
+        "id": 10,
+        "pixel_count": 10,
+        "x": 1.35,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": true
+      },
+      {
+        "id": 11,
+        "pixel_count": 10,
+        "x": 1.8,
+        "z": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "reversed": false
+      }
+    ]
+  },
+  "groups": [],
+  "effects": [
+    {
+      "effect": {
+        "effect": "gradient",
+        "params": {
+          "angle": 326,
+          "center_x": 0.26,
+          "center_y": 0,
+          "end": {
+            "b": 220,
+            "g": 0,
+            "r": 150,
+            "w": 0
+          },
+          "intensity": 1,
+          "offset": 0,
+          "ping_pong": true,
+          "ramp": "bands",
+          "repeat": 2.1,
+          "speed": 3.1,
+          "start": {
+            "b": 0,
+            "g": 170,
+            "r": 255,
+            "w": 0
+          }
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 326,
+                "center_x": 0.26,
+                "center_y": 0,
+                "end": {
+                  "b": 220,
+                  "g": 0,
+                  "r": 150,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": true,
+                "ramp": "bands",
+                "repeat": 2.1,
+                "speed": 3.1,
+                "start": {
+                  "b": 0,
+                  "g": 170,
+                  "r": 255,
+                  "w": 0
+                }
+              }
+            },
+            "folded": false,
+            "id": "1fd08238",
+            "x": 60,
+            "y": 60
+          }
+        ],
+        "output": "1fd08238",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 60,
+          "y": 40,
+          "zoom": 1
+        },
+        "wires": []
+      },
+      "id": "8f01334f4eb4",
+      "name": "Gradient"
+    },
+    {
+      "effect": {
+        "effect": "layers",
+        "params": {
+          "background": {
+            "b": 0,
+            "g": 0,
+            "r": 0,
+            "w": 0
+          },
+          "layers": [
+            {
+              "blend": "add",
+              "effect": "aurora",
+              "opacity": 1,
+              "params": {
+                "color_a": {
+                  "b": 160,
+                  "g": 230,
+                  "r": 20,
+                  "w": 0
+                },
+                "color_b": {
+                  "b": 255,
+                  "g": 40,
+                  "r": 120,
+                  "w": 0
+                },
+                "floor": 0.2,
+                "intensity": 1,
+                "scale": 2.5,
+                "speed": 0.12
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "lightning",
+              "opacity": 0.85,
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 220,
+                  "r": 200,
+                  "w": 0
+                },
+                "decay": 5,
+                "intensity": 1,
+                "spill": 0.4,
+                "strike_chance": 0.35
+              }
+            },
+            {
+              "blend": "multiply",
+              "effect": "gradient",
+              "opacity": 0.5,
+              "params": {
+                "angle": 90,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 130,
+                  "g": 130,
+                  "r": 130,
+                  "w": 0
+                }
+              }
+            }
+          ]
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "aurora",
+              "kind": "effect",
+              "name": "Aurora",
+              "params": {
+                "color_a": {
+                  "b": 160,
+                  "g": 230,
+                  "r": 20,
+                  "w": 0
+                },
+                "color_b": {
+                  "b": 255,
+                  "g": 40,
+                  "r": 120,
+                  "w": 0
+                },
+                "floor": 0.2,
+                "intensity": 1,
+                "scale": 2.5,
+                "speed": 0.12
+              }
+            },
+            "id": "eb6bfb9c",
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "effect": "lightning",
+              "kind": "effect",
+              "name": "Lightning",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 220,
+                  "r": 200,
+                  "w": 0
+                },
+                "decay": 5,
+                "intensity": 1,
+                "spill": 0.4,
+                "strike_chance": 0.35
+              }
+            },
+            "id": "46f89b43",
+            "x": 60,
+            "y": 284
+          },
+          {
+            "data": {
+              "blend": "add",
+              "kind": "mix",
+              "opacity": 0.85
+            },
+            "id": "17a52590",
+            "x": 320,
+            "y": 284
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 90,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 130,
+                  "g": 130,
+                  "r": 130,
+                  "w": 0
+                }
+              }
+            },
+            "id": "2034cc99",
+            "x": 60,
+            "y": 488
+          },
+          {
+            "data": {
+              "blend": "multiply",
+              "kind": "mix",
+              "opacity": 0.5
+            },
+            "id": "cf6cd6a5",
+            "x": 580,
+            "y": 488
+          }
+        ],
+        "output": "cf6cd6a5",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 297.3249397080849,
+          "y": 244.5374550302201,
+          "zoom": 0.4723665527410147
+        },
+        "wires": [
+          {
+            "from": "eb6bfb9c",
+            "fromPort": "look",
+            "id": "38701a4b",
+            "to": "17a52590",
+            "toPort": "base"
+          },
+          {
+            "from": "46f89b43",
+            "fromPort": "look",
+            "id": "db7b4e96",
+            "to": "17a52590",
+            "toPort": "top"
+          },
+          {
+            "from": "17a52590",
+            "fromPort": "look",
+            "id": "83cfdbe3",
+            "to": "cf6cd6a5",
+            "toPort": "base"
+          },
+          {
+            "from": "2034cc99",
+            "fromPort": "look",
+            "id": "2a005e10",
+            "to": "cf6cd6a5",
+            "toPort": "top"
+          }
+        ]
+      },
+      "id": "7dd5f2f5fac6",
+      "name": "Magnetic Storm"
+    },
+    {
+      "effect": {
+        "effect": "layers",
+        "params": {
+          "background": {
+            "b": 0,
+            "g": 0,
+            "r": 0,
+            "w": 0
+          },
+          "layers": [
+            {
+              "blend": "add",
+              "effect": "shape",
+              "opacity": 1.0,
+              "params": {
+                "aspect": 1.0,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.3,
+                "center_y": 0.7,
+                "color": {
+                  "b": 120,
+                  "g": 40,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1.0,
+                "kind": "line",
+                "points": 2,
+                "rotation": 0.0,
+                "size": 0.22,
+                "softness": 0.03,
+                "speed": 0.7,
+                "thickness": 0.05
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "shape",
+              "opacity": 1.0,
+              "params": {
+                "aspect": 1.0,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.4,
+                "color": {
+                  "b": 255,
+                  "g": 200,
+                  "r": 40,
+                  "w": 0
+                },
+                "intensity": 1.0,
+                "kind": "line",
+                "points": 2,
+                "rotation": 0.0,
+                "size": 0.22,
+                "softness": 0.03,
+                "speed": -0.18,
+                "thickness": 0.05
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "shape",
+              "opacity": 1.0,
+              "params": {
+                "aspect": 1.0,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.7,
+                "center_y": 0.6,
+                "color": {
+                  "b": 60,
+                  "g": 200,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1.0,
+                "kind": "line",
+                "points": 2,
+                "rotation": 0.0,
+                "size": 0.22,
+                "softness": 0.03,
+                "speed": 0.09,
+                "thickness": 0.05
+              }
+            }
+          ]
+        }
+      },
+      "id": "423c995711ed",
+      "name": "Trois traits"
+    },
+    {
+      "effect": {
+        "effect": "layers",
+        "params": {
+          "background": {
+            "b": 0,
+            "g": 0,
+            "r": 0,
+            "w": 0
+          },
+          "layers": [
+            {
+              "blend": "add",
+              "effect": "gradient",
+              "opacity": 1,
+              "params": {
+                "angle": 0,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 73,
+                  "g": 3,
+                  "r": 21,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "rings",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 0,
+                  "g": 56,
+                  "r": 168,
+                  "w": 0
+                }
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "circle",
+              "opacity": 0.85,
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 110,
+                  "g": 200,
+                  "r": 255,
+                  "w": 255
+                },
+                "intensity": 1,
+                "rings_per_second": 0.45,
+                "speed": 0.5,
+                "width": 0.12
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "shape",
+              "opacity": 0.74,
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 57,
+                  "g": 182,
+                  "r": 254,
+                  "w": 0
+                },
+                "intensity": 1,
+                "kind": "star",
+                "points": 8,
+                "rotation": 0,
+                "size": 0.5,
+                "softness": 0.05,
+                "speed": 0.06,
+                "thickness": 0.02
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "sparkle",
+              "opacity": 0.4,
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 180,
+                  "g": 230,
+                  "r": 255,
+                  "w": 0
+                },
+                "decay": 6,
+                "density": 0.02,
+                "hue_spread": 0,
+                "intensity": 1,
+                "speed": 20
+              }
+            }
+          ]
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 0,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 73,
+                  "g": 3,
+                  "r": 21,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "rings",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 0,
+                  "g": 56,
+                  "r": 168,
+                  "w": 0
+                }
+              }
+            },
+            "id": "40c41c93",
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "effect": "circle",
+              "kind": "effect",
+              "name": "Circle",
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 110,
+                  "g": 200,
+                  "r": 255,
+                  "w": 255
+                },
+                "intensity": 1,
+                "rings_per_second": 0.45,
+                "speed": 0.5,
+                "width": 0.12
+              }
+            },
+            "id": "e44a37a4",
+            "x": 60,
+            "y": 344
+          },
+          {
+            "data": {
+              "blend": "add",
+              "kind": "mix",
+              "opacity": 0.85
+            },
+            "id": "f8aa3f11",
+            "x": 320,
+            "y": 344
+          },
+          {
+            "data": {
+              "effect": "shape",
+              "kind": "effect",
+              "name": "Shape",
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 57,
+                  "g": 182,
+                  "r": 254,
+                  "w": 0
+                },
+                "intensity": 1,
+                "kind": "star",
+                "points": 8,
+                "rotation": 0,
+                "size": 0.5,
+                "softness": 0.05,
+                "speed": 0.06,
+                "thickness": 0.02
+              }
+            },
+            "id": "655519d4",
+            "x": 60,
+            "y": 608
+          },
+          {
+            "data": {
+              "blend": "add",
+              "kind": "mix",
+              "opacity": 0.74
+            },
+            "id": "3c11f30a",
+            "x": 580,
+            "y": 608
+          },
+          {
+            "data": {
+              "effect": "sparkle",
+              "kind": "effect",
+              "name": "Sparkle",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 180,
+                  "g": 230,
+                  "r": 255,
+                  "w": 0
+                },
+                "decay": 6,
+                "density": 0.02,
+                "hue_spread": 0,
+                "intensity": 1,
+                "speed": 20
+              }
+            },
+            "id": "2522e6cc",
+            "x": 60,
+            "y": 932
+          },
+          {
+            "data": {
+              "blend": "add",
+              "kind": "mix",
+              "opacity": 0.4
+            },
+            "id": "01996da7",
+            "x": 840,
+            "y": 932
+          }
+        ],
+        "output": "01996da7",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 48.41698475061992,
+          "y": 16.59143101039234,
+          "zoom": 0.5488116360940265
+        },
+        "wires": [
+          {
+            "from": "40c41c93",
+            "fromPort": "look",
+            "id": "1039ae8e",
+            "to": "f8aa3f11",
+            "toPort": "base"
+          },
+          {
+            "from": "e44a37a4",
+            "fromPort": "look",
+            "id": "6c8652fb",
+            "to": "f8aa3f11",
+            "toPort": "top"
+          },
+          {
+            "from": "f8aa3f11",
+            "fromPort": "look",
+            "id": "7301240f",
+            "to": "3c11f30a",
+            "toPort": "base"
+          },
+          {
+            "from": "655519d4",
+            "fromPort": "look",
+            "id": "20661902",
+            "to": "3c11f30a",
+            "toPort": "top"
+          },
+          {
+            "from": "3c11f30a",
+            "fromPort": "look",
+            "id": "72041f17",
+            "to": "01996da7",
+            "toPort": "base"
+          },
+          {
+            "from": "2522e6cc",
+            "fromPort": "look",
+            "id": "674e8ad8",
+            "to": "01996da7",
+            "toPort": "top"
+          }
+        ]
+      },
+      "id": "8761bf326ccd",
+      "name": "Supernova"
+    },
+    {
+      "effect": {
+        "effect": "layers",
+        "params": {
+          "background": {
+            "b": 0,
+            "g": 0,
+            "r": 0,
+            "w": 0
+          },
+          "layers": [
+            {
+              "blend": "add",
+              "effect": "plasma",
+              "opacity": 1.0,
+              "params": {
+                "color_a": {
+                  "b": 140,
+                  "g": 0,
+                  "r": 255,
+                  "w": 0
+                },
+                "color_b": {
+                  "b": 255,
+                  "g": 60,
+                  "r": 40,
+                  "w": 0
+                },
+                "complexity": 1.4,
+                "intensity": 1.0,
+                "scale": 2.0,
+                "speed": 0.25
+              }
+            },
+            {
+              "blend": "multiply",
+              "effect": "gradient",
+              "opacity": 1.0,
+              "params": {
+                "angle": 0,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 40,
+                  "g": 10,
+                  "r": 20,
+                  "w": 0
+                },
+                "intensity": 1.0,
+                "offset": 0.0,
+                "ping_pong": false,
+                "ramp": "rings",
+                "repeat": 1.0,
+                "speed": 0.0,
+                "start": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                }
+              }
+            },
+            {
+              "blend": "add",
+              "effect": "sparkle",
+              "opacity": 0.5,
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 230,
+                  "r": 255,
+                  "w": 0
+                },
+                "decay": 2.0,
+                "density": 0.018,
+                "hue_spread": 0.3,
+                "intensity": 1.0,
+                "speed": 20.0
+              }
+            }
+          ]
+        }
+      },
+      "id": "1fa03d756829",
+      "name": "Nebula"
+    },
+    {
+      "effect": {
+        "effect": "paint",
+        "params": {
+          "color": {
+            "effect": "gradient",
+            "params": {
+              "angle": 0,
+              "center_x": 0.5,
+              "center_y": 0.5,
+              "end": {
+                "b": 0,
+                "g": 170,
+                "r": 255,
+                "w": 40
+              },
+              "intensity": 1,
+              "offset": 0,
+              "ping_pong": false,
+              "ramp": "brightness",
+              "repeat": 1,
+              "speed": 0,
+              "start": {
+                "b": 0,
+                "g": 0,
+                "r": 200,
+                "w": 0
+              }
+            }
+          },
+          "shape": {
+            "effect": "fire",
+            "params": {
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "ember": {
+                "b": 50,
+                "g": 50,
+                "r": 50,
+                "w": 0
+              },
+              "flame": {
+                "b": 160,
+                "g": 160,
+                "r": 160,
+                "w": 0
+              },
+              "height": 0.87,
+              "intensity": 1,
+              "lean": 0,
+              "speed": 4,
+              "tip": {
+                "b": 255,
+                "g": 255,
+                "r": 255,
+                "w": 0
+              },
+              "turbulence": 0.6
+            }
+          }
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "fire",
+              "kind": "effect",
+              "name": "Red fire",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "ember": {
+                  "b": 50,
+                  "g": 50,
+                  "r": 50,
+                  "w": 0
+                },
+                "flame": {
+                  "b": 160,
+                  "g": 160,
+                  "r": 160,
+                  "w": 0
+                },
+                "height": 0.87,
+                "intensity": 1,
+                "lean": 0,
+                "speed": 4,
+                "tip": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "turbulence": 0.6
+              }
+            },
+            "id": "470d0190",
+            "x": 320,
+            "y": 60
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 0,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 0,
+                  "g": 170,
+                  "r": 255,
+                  "w": 40
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "brightness",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 200,
+                  "w": 0
+                }
+              }
+            },
+            "id": "966a9659",
+            "x": 60,
+            "y": 60
+          }
+        ],
+        "output": "470d0190",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 219.0336488647598,
+          "y": 172.16201097277468,
+          "zoom": 0.7408182206817179
+        },
+        "wires": [
+          {
+            "from": "966a9659",
+            "fromPort": "look",
+            "id": "8cec5fe9",
+            "to": "470d0190",
+            "toPort": "color"
+          }
+        ]
+      },
+      "id": "ebd4b9128795",
+      "name": "Red fire"
+    },
+    {
+      "effect": {
+        "effect": "paint",
+        "params": {
+          "color": {
+            "effect": "gradient",
+            "params": {
+              "angle": 0,
+              "center_x": 0.5,
+              "center_y": 0.5,
+              "end": {
+                "b": 255,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "intensity": 1,
+              "offset": 0,
+              "ping_pong": false,
+              "ramp": "bands",
+              "repeat": 1,
+              "speed": 0,
+              "start": {
+                "b": 0,
+                "g": 0,
+                "r": 255,
+                "w": 0
+              }
+            }
+          },
+          "shape": {
+            "effect": "shape",
+            "params": {
+              "aspect": 1,
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "center_x": 0.5,
+              "center_y": 0.5,
+              "color": {
+                "b": 120,
+                "g": 40,
+                "r": 255,
+                "w": 0
+              },
+              "intensity": 1,
+              "kind": "line",
+              "points": 2,
+              "rotation": 0,
+              "size": 6,
+              "softness": 0.31,
+              "speed": 0.7,
+              "thickness": 0.05
+            }
+          }
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "shape",
+              "kind": "effect",
+              "name": "Shape",
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 120,
+                  "g": 40,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "kind": "line",
+                "points": 2,
+                "rotation": 0,
+                "size": 6,
+                "softness": 0.31,
+                "speed": 0.7,
+                "thickness": 0.05
+              }
+            },
+            "id": "963596a0",
+            "x": 206,
+            "y": 85
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 0,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 255,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 255,
+                  "w": 0
+                }
+              }
+            },
+            "id": "1890f05a",
+            "x": -178,
+            "y": 133
+          }
+        ],
+        "output": "963596a0",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 167.23366510053847,
+          "y": 51.69248683265033,
+          "zoom": 0.6376281516217733
+        },
+        "wires": [
+          {
+            "from": "1890f05a",
+            "fromPort": "look",
+            "id": "2bf06fba",
+            "to": "963596a0",
+            "toPort": "color"
+          }
+        ]
+      },
+      "id": "bdd9823a0d5c",
+      "name": "gradient bar"
+    },
+    {
+      "effect": {
+        "effect": "layers",
+        "params": {
+          "background": {
+            "b": 0,
+            "g": 0,
+            "r": 0,
+            "w": 0
+          },
+          "layers": [
+            {
+              "blend": "add",
+              "effect": "gradient",
+              "opacity": 1,
+              "params": {
+                "angle": 90,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 220,
+                  "g": 210,
+                  "r": 0,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 219,
+                  "g": 113,
+                  "r": 0,
+                  "w": 0
+                }
+              }
+            },
+            {
+              "blend": "over",
+              "effect": "levels",
+              "opacity": 1,
+              "params": {
+                "black_point": 0.53,
+                "source": {
+                  "effect": "noise",
+                  "params": {
+                    "contrast": 0,
+                    "drift": 0.5,
+                    "high": {
+                      "b": 255,
+                      "g": 255,
+                      "r": 255,
+                      "w": 0
+                    },
+                    "intensity": 1,
+                    "low": {
+                      "b": 0,
+                      "g": 0,
+                      "r": 0,
+                      "w": 0
+                    },
+                    "octaves": 1,
+                    "scale": 3,
+                    "speed": 0
+                  }
+                },
+                "white_point": 0.85
+              }
+            },
+            {
+              "blend": "over",
+              "effect": "paint",
+              "opacity": 1,
+              "params": {
+                "color": {
+                  "effect": "solid",
+                  "params": {
+                    "color": {
+                      "b": 0,
+                      "g": 255,
+                      "r": 68,
+                      "w": 0
+                    },
+                    "intensity": 1
+                  }
+                },
+                "shape": {
+                  "effect": "horizon",
+                  "params": {
+                    "background": {
+                      "b": 0,
+                      "g": 0,
+                      "r": 0,
+                      "w": 0
+                    },
+                    "color": {
+                      "b": 255,
+                      "g": 255,
+                      "r": 255,
+                      "w": 0
+                    },
+                    "height": 0.15,
+                    "hill_count": 1.5,
+                    "hills": 0.25,
+                    "intensity": 1,
+                    "scroll": 0,
+                    "softness": 0.03
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "horizon",
+              "kind": "effect",
+              "name": "Horizon",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "height": 0.15,
+                "hill_count": 1.5,
+                "hills": 0.25,
+                "intensity": 1,
+                "scroll": 0,
+                "softness": 0.03
+              }
+            },
+            "id": "b34141e3",
+            "x": 760,
+            "y": 790
+          },
+          {
+            "data": {
+              "effect": "solid",
+              "kind": "effect",
+              "name": "Solid",
+              "params": {
+                "color": {
+                  "b": 0,
+                  "g": 255,
+                  "r": 68,
+                  "w": 0
+                },
+                "intensity": 1
+              }
+            },
+            "id": "a9d270f9",
+            "x": 420,
+            "y": 970
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 90,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 220,
+                  "g": 210,
+                  "r": 0,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 219,
+                  "g": 113,
+                  "r": 0,
+                  "w": 0
+                }
+              }
+            },
+            "id": "e8cfe5a9",
+            "x": 149,
+            "y": 281
+          },
+          {
+            "data": {
+              "blend": "over",
+              "kind": "mix",
+              "opacity": 1
+            },
+            "id": "1ad05ebd",
+            "x": 1196,
+            "y": 459
+          },
+          {
+            "data": {
+              "effect": "noise",
+              "kind": "effect",
+              "name": "Noise",
+              "params": {
+                "contrast": 0,
+                "drift": 0.5,
+                "high": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "low": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "octaves": 1,
+                "scale": 3,
+                "speed": 0
+              }
+            },
+            "id": "25293e52",
+            "x": 167,
+            "y": 647
+          },
+          {
+            "data": {
+              "blend": "over",
+              "kind": "mix",
+              "opacity": 1
+            },
+            "id": "d75eee51",
+            "x": 634,
+            "y": 286
+          },
+          {
+            "data": {
+              "effect": "levels",
+              "kind": "effect",
+              "name": "Levels",
+              "params": {
+                "black_point": 0.53,
+                "white_point": 0.85
+              }
+            },
+            "id": "2e1b1a58",
+            "x": 417,
+            "y": 620
+          },
+          {
+            "data": {
+              "effect": "move",
+              "kind": "effect",
+              "name": "Move",
+              "params": {
+                "offset_x": 0,
+                "offset_y": 0,
+                "scroll_x": -0.2,
+                "scroll_y": 0,
+                "wrap": true
+              }
+            },
+            "id": "e92bf952",
+            "x": 1074,
+            "y": 789
+          }
+        ],
+        "output": "1ad05ebd",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 5.860533407227422,
+          "y": -7.770884627939608,
+          "zoom": 0.406569659740599
+        },
+        "wires": [
+          {
+            "from": "a9d270f9",
+            "fromPort": "look",
+            "id": "6dabb916",
+            "to": "b34141e3",
+            "toPort": "color"
+          },
+          {
+            "from": "25293e52",
+            "fromPort": "look",
+            "id": "8e490b54",
+            "to": "2e1b1a58",
+            "toPort": "source"
+          },
+          {
+            "from": "e8cfe5a9",
+            "fromPort": "look",
+            "id": "c5cdf882",
+            "to": "d75eee51",
+            "toPort": "base"
+          },
+          {
+            "from": "2e1b1a58",
+            "fromPort": "look",
+            "id": "c2eae09c",
+            "to": "d75eee51",
+            "toPort": "top"
+          },
+          {
+            "from": "d75eee51",
+            "fromPort": "look",
+            "id": "8052ecd8",
+            "to": "1ad05ebd",
+            "toPort": "base"
+          },
+          {
+            "from": "b34141e3",
+            "fromPort": "look",
+            "id": "500a1125",
+            "to": "1ad05ebd",
+            "toPort": "top"
+          }
+        ]
+      },
+      "id": "8d328b621305",
+      "name": "paysage"
+    },
+    {
+      "effect": {
+        "effect": "layers",
+        "params": {
+          "background": {
+            "b": 0,
+            "g": 0,
+            "r": 0,
+            "w": 0
+          },
+          "layers": [
+            {
+              "blend": "add",
+              "effect": "gradient",
+              "opacity": 1,
+              "params": {
+                "angle": 90,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 220,
+                  "g": 210,
+                  "r": 0,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 219,
+                  "g": 113,
+                  "r": 0,
+                  "w": 0
+                }
+              }
+            },
+            {
+              "blend": "over",
+              "effect": "levels",
+              "opacity": 1,
+              "params": {
+                "black_point": 0.55,
+                "source": {
+                  "effect": "noise",
+                  "params": {
+                    "contrast": 0,
+                    "drift": 0.5,
+                    "high": {
+                      "b": 255,
+                      "g": 255,
+                      "r": 255,
+                      "w": 0
+                    },
+                    "intensity": 1,
+                    "low": {
+                      "b": 0,
+                      "g": 0,
+                      "r": 0,
+                      "w": 0
+                    },
+                    "octaves": 1,
+                    "scale": 3,
+                    "speed": 0
+                  }
+                },
+                "white_point": 1
+              }
+            }
+          ]
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "horizon",
+              "kind": "effect",
+              "name": "Horizon",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "height": 0.15,
+                "hill_count": 1.5,
+                "hills": 0.25,
+                "intensity": 1,
+                "scroll": 0,
+                "softness": 0.03
+              }
+            },
+            "id": "b34141e3",
+            "x": 760,
+            "y": 790
+          },
+          {
+            "data": {
+              "effect": "solid",
+              "kind": "effect",
+              "name": "Solid",
+              "params": {
+                "color": {
+                  "b": 0,
+                  "g": 255,
+                  "r": 68,
+                  "w": 0
+                },
+                "intensity": 1
+              }
+            },
+            "id": "a9d270f9",
+            "x": 420,
+            "y": 970
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 90,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 220,
+                  "g": 210,
+                  "r": 0,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 219,
+                  "g": 113,
+                  "r": 0,
+                  "w": 0
+                }
+              }
+            },
+            "id": "e8cfe5a9",
+            "x": -56,
+            "y": 326
+          },
+          {
+            "data": {
+              "blend": "over",
+              "kind": "mix",
+              "opacity": 1
+            },
+            "id": "1ad05ebd",
+            "x": 1154,
+            "y": 312
+          },
+          {
+            "data": {
+              "effect": "noise",
+              "kind": "effect",
+              "name": "Noise",
+              "params": {
+                "contrast": 0,
+                "drift": 0.5,
+                "high": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "low": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "octaves": 1,
+                "scale": 3,
+                "speed": 0
+              }
+            },
+            "id": "25293e52",
+            "x": 189,
+            "y": 524
+          },
+          {
+            "data": {
+              "blend": "over",
+              "kind": "mix",
+              "opacity": 1
+            },
+            "id": "d75eee51",
+            "x": 735,
+            "y": 322
+          },
+          {
+            "data": {
+              "effect": "levels",
+              "kind": "effect",
+              "name": "Levels",
+              "params": {
+                "black_point": 0.55,
+                "white_point": 1
+              }
+            },
+            "id": "2e1b1a58",
+            "x": 437,
+            "y": 520
+          },
+          {
+            "data": {
+              "effect": "move",
+              "kind": "effect",
+              "name": "Move",
+              "params": {
+                "offset_x": 0,
+                "offset_y": 0,
+                "scroll_x": -0.2,
+                "scroll_y": 0,
+                "wrap": true
+              }
+            },
+            "id": "e92bf952",
+            "x": 1074,
+            "y": 789
+          }
+        ],
+        "output": "1ad05ebd",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 71.32649256019852,
+          "y": 60.81408588472732,
+          "zoom": 0.406569659740599
+        },
+        "wires": [
+          {
+            "from": "a9d270f9",
+            "fromPort": "look",
+            "id": "6dabb916",
+            "to": "b34141e3",
+            "toPort": "color"
+          },
+          {
+            "from": "25293e52",
+            "fromPort": "look",
+            "id": "8e490b54",
+            "to": "2e1b1a58",
+            "toPort": "source"
+          },
+          {
+            "from": "2e1b1a58",
+            "fromPort": "look",
+            "id": "c2eae09c",
+            "to": "d75eee51",
+            "toPort": "top"
+          },
+          {
+            "from": "d75eee51",
+            "fromPort": "look",
+            "id": "8052ecd8",
+            "to": "1ad05ebd",
+            "toPort": "base"
+          },
+          {
+            "from": "e8cfe5a9",
+            "fromPort": "look",
+            "id": "348b9e49",
+            "to": "d75eee51",
+            "toPort": "base"
+          }
+        ]
+      },
+      "id": "63c3f7a6c644",
+      "name": "ciel"
+    },
+    {
+      "effect": {
+        "effect": "rainbow",
+        "params": {
+          "angle": 45,
+          "intensity": 1,
+          "offset": 0,
+          "saturation": 1,
+          "speed": 0.2,
+          "spread": 0.6
+        }
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "rainbow",
+              "kind": "effect",
+              "name": "Rainbow",
+              "params": {
+                "angle": 45,
+                "intensity": 1,
+                "offset": 0,
+                "saturation": 1,
+                "speed": 0.2,
+                "spread": 0.6
+              }
+            },
+            "id": "4c5b0729",
+            "x": 132,
+            "y": 134
+          }
+        ],
+        "output": "4c5b0729",
+        "timeline": {
+          "clips": [],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 60,
+          "y": 40,
+          "zoom": 1
+        },
+        "wires": []
+      },
+      "id": "d7290a968504",
+      "name": "Rainbow"
+    }
+  ],
+  "scenes": [
+    {
+      "ending": {
+        "type": "loop"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "bounce",
+              "kind": "effect",
+              "name": "Bounce",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 0,
+                  "g": 40,
+                  "r": 255,
+                  "w": 0
+                },
+                "ease": 0.6,
+                "intensity": 1,
+                "speed": 1,
+                "tail": 0.2,
+                "width": 0.08
+              }
+            },
+            "id": "72ab0e93",
+            "x": -711,
+            "y": -591
+          },
+          {
+            "data": {
+              "every": 0.5,
+              "kind": "alternate",
+              "valueType": "color",
+              "values": [
+                {
+                  "b": 0,
+                  "g": 255,
+                  "r": 68,
+                  "w": 0
+                },
+                {
+                  "b": 0,
+                  "g": 115,
+                  "r": 255,
+                  "w": 0
+                }
+              ]
+            },
+            "id": "6f878af9",
+            "x": -1042,
+            "y": -525
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 0,
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "end": {
+                  "b": 255,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "ramp": "bands",
+                "repeat": 1,
+                "speed": 0,
+                "start": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 255,
+                  "w": 0
+                }
+              }
+            },
+            "id": "fa9e1dd3",
+            "x": -828,
+            "y": -257
+          },
+          {
+            "data": {
+              "effect": "spiral",
+              "kind": "effect",
+              "name": "Spiral",
+              "params": {
+                "arms": 2,
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 255,
+                  "g": 200,
+                  "r": 120,
+                  "w": 0
+                },
+                "intensity": 1,
+                "softness": 0.15,
+                "speed": 0.15,
+                "thickness": 0.3,
+                "twist": 1.5
+              }
+            },
+            "id": "ab6ba5f5",
+            "x": -581,
+            "y": -272
+          },
+          {
+            "data": {
+              "effect": "circle",
+              "kind": "effect",
+              "name": "Circle",
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 255,
+                  "g": 180,
+                  "r": 0,
+                  "w": 40
+                },
+                "intensity": 1,
+                "rings_per_second": 0.5,
+                "speed": 0.5,
+                "width": 0.25
+              }
+            },
+            "id": "0683ae41",
+            "x": -364,
+            "y": -617
+          },
+          {
+            "data": {
+              "effect": "sparkle",
+              "kind": "effect",
+              "name": "Sparkle",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 255
+                },
+                "decay": 0,
+                "density": 0.15,
+                "hue_spread": 0,
+                "intensity": 1,
+                "speed": 20
+              }
+            },
+            "id": "fce65607",
+            "x": 161,
+            "y": -346
+          },
+          {
+            "data": {
+              "effect": "rainbow",
+              "kind": "effect",
+              "name": "Rainbow",
+              "params": {
+                "intensity": 1,
+                "offset": 0,
+                "saturation": 1,
+                "speed": 0,
+                "spread": 1
+              }
+            },
+            "id": "f566fc5d",
+            "x": -580,
+            "y": 63
+          },
+          {
+            "data": {
+              "effect": "lightning",
+              "kind": "effect",
+              "name": "Lightning",
+              "params": {
+                "background": {
+                  "b": 10,
+                  "g": 3,
+                  "r": 2,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 220,
+                  "r": 220,
+                  "w": 255
+                },
+                "decay": 8,
+                "intensity": 1,
+                "spill": 0,
+                "strike_chance": 0.08
+              }
+            },
+            "id": "dbc24888",
+            "x": 158,
+            "y": -142
+          },
+          {
+            "data": {
+              "effect": "fire",
+              "kind": "effect",
+              "name": "Fire",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "ember": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 90,
+                  "w": 0
+                },
+                "flame": {
+                  "b": 0,
+                  "g": 120,
+                  "r": 255,
+                  "w": 0
+                },
+                "height": 0.75,
+                "intensity": 1,
+                "lean": 0,
+                "speed": 2.5,
+                "tip": {
+                  "b": 60,
+                  "g": 200,
+                  "r": 255,
+                  "w": 30
+                },
+                "turbulence": 0.6
+              }
+            },
+            "id": "9c113b85",
+            "x": 164,
+            "y": -575
+          },
+          {
+            "data": {
+              "effect": "beam",
+              "kind": "effect",
+              "name": "Beam",
+              "params": {
+                "angle": 0,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "count": 1,
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": false,
+                "softness": 0.1,
+                "speed": 0.3,
+                "width": 0.15
+              }
+            },
+            "id": "d3477cbf",
+            "x": -308,
+            "y": 150
+          },
+          {
+            "data": {
+              "effect": "fire",
+              "kind": "effect",
+              "name": "Fire",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "ember": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 90,
+                  "w": 0
+                },
+                "flame": {
+                  "b": 0,
+                  "g": 120,
+                  "r": 255,
+                  "w": 0
+                },
+                "height": 0.75,
+                "intensity": 1,
+                "lean": 0,
+                "speed": 8.7,
+                "tip": {
+                  "b": 60,
+                  "g": 200,
+                  "r": 255,
+                  "w": 30
+                },
+                "turbulence": 0.6
+              }
+            },
+            "id": "27bb880a",
+            "x": -584,
+            "y": 294
+          },
+          {
+            "data": {
+              "effect": "noise",
+              "kind": "effect",
+              "name": "Noise",
+              "params": {
+                "contrast": 0.65,
+                "drift": -0.05,
+                "high": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "low": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "octaves": 4,
+                "scale": 3,
+                "speed": 2.55
+              }
+            },
+            "id": "db292215",
+            "x": 264,
+            "y": 176
+          },
+          {
+            "data": {
+              "effect": "rainbow",
+              "kind": "effect",
+              "name": "Rainbow",
+              "params": {
+                "angle": 0,
+                "intensity": 1,
+                "offset": 0,
+                "saturation": 1,
+                "speed": 0,
+                "spread": 1
+              }
+            },
+            "id": "90866de9",
+            "x": 264,
+            "y": 465
+          },
+          {
+            "data": {
+              "every": 0.5,
+              "kind": "random",
+              "max": 1,
+              "min": 0,
+              "valueType": "color"
+            },
+            "id": "b2f67f37",
+            "x": -57,
+            "y": 210
+          },
+          {
+            "data": {
+              "id": "7dd5f2f5fac6",
+              "kind": "link",
+              "name": "Magnetic Storm"
+            },
+            "id": "8b67398e",
+            "x": -1366,
+            "y": -316
+          }
+        ],
+        "timeline": {
+          "clips": [
+            {
+              "fade": 0,
+              "id": "896bfa62",
+              "length": 4,
+              "node": "9c113b85",
+              "start": 0,
+              "track": 0
+            },
+            {
+              "fade": 1.8,
+              "id": "b065910f",
+              "length": 4,
+              "node": "fce65607",
+              "start": 4,
+              "track": 0
+            },
+            {
+              "fade": 0,
+              "id": "045b90bd",
+              "length": 4,
+              "node": "dbc24888",
+              "start": 8,
+              "track": 0
+            }
+          ],
+          "loop": true,
+          "pxPerSecond": 28,
+          "tracks": 2
+        },
+        "version": 3,
+        "view": {
+          "x": 918.719592602794,
+          "y": 432.4428392224893,
+          "zoom": 0.529250004153168
+        },
+        "wires": [
+          {
+            "from": "6f878af9",
+            "fromPort": "value",
+            "id": "2f89ebe4",
+            "to": "72ab0e93",
+            "toPort": "p:color"
+          },
+          {
+            "from": "fa9e1dd3",
+            "fromPort": "look",
+            "id": "8016a604",
+            "to": "ab6ba5f5",
+            "toPort": "color"
+          },
+          {
+            "from": "72ab0e93",
+            "fromPort": "look",
+            "id": "5b17bf4c",
+            "to": "0683ae41",
+            "toPort": "color"
+          },
+          {
+            "from": "f566fc5d",
+            "fromPort": "look",
+            "id": "1218c7ed",
+            "to": "fce65607",
+            "toPort": "color"
+          },
+          {
+            "from": "f566fc5d",
+            "fromPort": "look",
+            "id": "1ecf67be",
+            "to": "dbc24888",
+            "toPort": "color"
+          },
+          {
+            "from": "f566fc5d",
+            "fromPort": "look",
+            "id": "32070de2",
+            "to": "9c113b85",
+            "toPort": "color"
+          },
+          {
+            "from": "f566fc5d",
+            "fromPort": "look",
+            "id": "7da68ec5",
+            "to": "d3477cbf",
+            "toPort": "color"
+          },
+          {
+            "from": "b2f67f37",
+            "fromPort": "value",
+            "id": "31fece44",
+            "to": "db292215",
+            "toPort": "p:high"
+          }
+        ]
+      },
+      "name": "test rgb",
+      "show_clock": true,
+      "steps": [
+        {
+          "effect": {
+            "effect": "paint",
+            "params": {
+              "color": {
+                "effect": "rainbow",
+                "params": {
+                  "intensity": 1,
+                  "offset": 0,
+                  "saturation": 1,
+                  "speed": 0,
+                  "spread": 1
+                }
+              },
+              "shape": {
+                "effect": "fire",
+                "params": {
+                  "background": {
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                    "w": 0
+                  },
+                  "ember": {
+                    "b": 0,
+                    "g": 0,
+                    "r": 90,
+                    "w": 0
+                  },
+                  "flame": {
+                    "b": 0,
+                    "g": 120,
+                    "r": 255,
+                    "w": 0
+                  },
+                  "height": 0.75,
+                  "intensity": 1,
+                  "lean": 0,
+                  "speed": 2.5,
+                  "tip": {
+                    "b": 60,
+                    "g": 200,
+                    "r": 255,
+                    "w": 30
+                  },
+                  "turbulence": 0.6
+                }
+              }
+            }
+          },
+          "hold_seconds": 4.0,
+          "name": "Fire",
+          "transition": {
+            "type": "cut"
+          }
+        },
+        {
+          "effect": {
+            "effect": "paint",
+            "params": {
+              "color": {
+                "effect": "rainbow",
+                "params": {
+                  "intensity": 1,
+                  "offset": 0,
+                  "saturation": 1,
+                  "speed": 0,
+                  "spread": 1
+                }
+              },
+              "shape": {
+                "effect": "sparkle",
+                "params": {
+                  "background": {
+                    "b": 0,
+                    "g": 0,
+                    "r": 0,
+                    "w": 0
+                  },
+                  "color": {
+                    "b": 255,
+                    "g": 255,
+                    "r": 255,
+                    "w": 255
+                  },
+                  "decay": 0,
+                  "density": 0.15,
+                  "hue_spread": 0,
+                  "intensity": 1,
+                  "speed": 20
+                }
+              }
+            }
+          },
+          "hold_seconds": 4.0,
+          "name": "Sparkle",
+          "transition": {
+            "duration_seconds": 1.8,
+            "type": "fade"
+          }
+        },
+        {
+          "effect": {
+            "effect": "paint",
+            "params": {
+              "color": {
+                "effect": "rainbow",
+                "params": {
+                  "intensity": 1,
+                  "offset": 0,
+                  "saturation": 1,
+                  "speed": 0,
+                  "spread": 1
+                }
+              },
+              "shape": {
+                "effect": "lightning",
+                "params": {
+                  "background": {
+                    "b": 10,
+                    "g": 3,
+                    "r": 2,
+                    "w": 0
+                  },
+                  "color": {
+                    "b": 255,
+                    "g": 220,
+                    "r": 220,
+                    "w": 255
+                  },
+                  "decay": 8,
+                  "intensity": 1,
+                  "spill": 0,
+                  "strike_chance": 0.08
+                }
+              }
+            }
+          },
+          "hold_seconds": 4.0,
+          "name": "Lightning",
+          "transition": {
+            "type": "cut"
+          }
+        }
+      ]
+    },
+    {
+      "ending": {
+        "type": "loop"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "data": {
+              "effect": "rainbow",
+              "kind": "effect",
+              "name": "Rainbow",
+              "params": {
+                "intensity": 1,
+                "offset": 0,
+                "saturation": 1,
+                "speed": 0.2,
+                "spread": 1
+              }
+            },
+            "id": "a632e1ab",
+            "x": 40,
+            "y": 30
+          },
+          {
+            "data": {
+              "effect": "gradient",
+              "kind": "effect",
+              "name": "Gradient",
+              "params": {
+                "angle": 326,
+                "center_x": 0.26,
+                "center_y": 0,
+                "end": {
+                  "b": 220,
+                  "g": 0,
+                  "r": 150,
+                  "w": 0
+                },
+                "intensity": 1,
+                "offset": 0,
+                "ping_pong": true,
+                "ramp": "bands",
+                "repeat": 2.1,
+                "speed": 3.1,
+                "start": {
+                  "b": 0,
+                  "g": 170,
+                  "r": 255,
+                  "w": 0
+                }
+              }
+            },
+            "id": "27c7ef93",
+            "x": 270,
+            "y": 30
+          },
+          {
+            "data": {
+              "effect": "circle",
+              "kind": "effect",
+              "name": "Circle",
+              "params": {
+                "aspect": 1,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "center_x": 0.5,
+                "center_y": 0.5,
+                "color": {
+                  "b": 255,
+                  "g": 180,
+                  "r": 0,
+                  "w": 40
+                },
+                "intensity": 1,
+                "rings_per_second": 0.5,
+                "speed": 0.4,
+                "width": 0.25
+              }
+            },
+            "id": "255881ae",
+            "x": 500,
+            "y": 30
+          },
+          {
+            "data": {
+              "effect": "bounce",
+              "kind": "effect",
+              "name": "Bounce",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 0,
+                  "g": 40,
+                  "r": 255,
+                  "w": 0
+                },
+                "intensity": 1,
+                "speed": 0.5,
+                "tail": 0.2,
+                "width": 0.08
+              }
+            },
+            "id": "15eece2e",
+            "x": 730,
+            "y": 30
+          },
+          {
+            "data": {
+              "effect": "fire",
+              "kind": "effect",
+              "name": "Fire",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "ember": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 90,
+                  "w": 0
+                },
+                "flame": {
+                  "b": 0,
+                  "g": 120,
+                  "r": 255,
+                  "w": 0
+                },
+                "height": 0.75,
+                "intensity": 1,
+                "lean": 0,
+                "speed": 2.5,
+                "tip": {
+                  "b": 60,
+                  "g": 200,
+                  "r": 255,
+                  "w": 30
+                },
+                "turbulence": 0.6
+              }
+            },
+            "id": "bed94af9",
+            "x": 40,
+            "y": 160
+          },
+          {
+            "data": {
+              "effect": "glitch",
+              "kind": "effect",
+              "name": "Glitch",
+              "params": {
+                "amount": 0.67,
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "bands": 8,
+                "color_a": {
+                  "b": 90,
+                  "g": 0,
+                  "r": 255,
+                  "w": 0
+                },
+                "color_b": {
+                  "b": 255,
+                  "g": 220,
+                  "r": 0,
+                  "w": 0
+                },
+                "dropout": 0,
+                "intensity": 1,
+                "rate": 22.55,
+                "split": 0.025,
+                "tear": 0.48
+              }
+            },
+            "id": "f3901721",
+            "x": 270,
+            "y": 160
+          },
+          {
+            "data": {
+              "effect": "strobe",
+              "kind": "effect",
+              "name": "Strobe",
+              "params": {
+                "background": {
+                  "b": 0,
+                  "g": 0,
+                  "r": 0,
+                  "w": 0
+                },
+                "color": {
+                  "b": 255,
+                  "g": 255,
+                  "r": 255,
+                  "w": 255
+                },
+                "decay": 0,
+                "duty_cycle": 0.3,
+                "frequency": 5,
+                "intensity": 1
+              }
+            },
+            "id": "879a8bf3",
+            "x": 500,
+            "y": 160
+          }
+        ],
+        "timeline": {
+          "clips": [
+            {
+              "fade": 2,
+              "id": "586d7e14",
+              "length": 4,
+              "node": "a632e1ab",
+              "start": 0,
+              "track": 0
+            },
+            {
+              "fade": 2,
+              "id": "e8fa4b6a",
+              "length": 4,
+              "node": "27c7ef93",
+              "start": 4,
+              "track": 0
+            },
+            {
+              "fade": 1,
+              "id": "dac3bcae",
+              "length": 4,
+              "node": "255881ae",
+              "start": 8,
+              "track": 0
+            },
+            {
+              "fade": 1,
+              "id": "a2013045",
+              "length": 4,
+              "node": "15eece2e",
+              "start": 12,
+              "track": 0
+            },
+            {
+              "fade": 2,
+              "id": "06dc1353",
+              "length": 4,
+              "node": "bed94af9",
+              "start": 16,
+              "track": 0
+            },
+            {
+              "fade": 0,
+              "id": "7b364fc1",
+              "length": 4,
+              "node": "f3901721",
+              "start": 20,
+              "track": 0
+            },
+            {
+              "fade": 0,
+              "id": "54478764",
+              "length": 1,
+              "node": "879a8bf3",
+              "start": 26,
+              "track": 0
+            }
+          ],
+          "loop": true,
+          "pxPerBeat": 14,
+          "tracks": 2
+        },
+        "version": 2,
+        "view": {
+          "x": 60,
+          "y": 40,
+          "zoom": 1
+        },
+        "wires": []
+      },
+      "name": "Demo Pixel Bar",
+      "show_clock": true,
+      "steps": [
+        {
+          "effect": {
+            "effect": "rainbow",
+            "params": {
+              "intensity": 1,
+              "offset": 0,
+              "saturation": 1,
+              "speed": 0.2,
+              "spread": 1
+            }
+          },
+          "hold_seconds": 2.0,
+          "name": "Rainbow",
+          "transition": {
+            "duration_seconds": 1.0,
+            "type": "fade"
+          }
+        },
+        {
+          "effect": {
+            "effect": "gradient",
+            "params": {
+              "angle": 326,
+              "center_x": 0.26,
+              "center_y": 0,
+              "end": {
+                "b": 220,
+                "g": 0,
+                "r": 150,
+                "w": 0
+              },
+              "intensity": 1,
+              "offset": 0,
+              "ping_pong": true,
+              "ramp": "bands",
+              "repeat": 2.1,
+              "speed": 3.1,
+              "start": {
+                "b": 0,
+                "g": 170,
+                "r": 255,
+                "w": 0
+              }
+            }
+          },
+          "hold_seconds": 2.0,
+          "name": "Gradient",
+          "transition": {
+            "duration_seconds": 1.0,
+            "type": "fade"
+          }
+        },
+        {
+          "effect": {
+            "effect": "circle",
+            "params": {
+              "aspect": 1,
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "center_x": 0.5,
+              "center_y": 0.5,
+              "color": {
+                "b": 255,
+                "g": 180,
+                "r": 0,
+                "w": 40
+              },
+              "intensity": 1,
+              "rings_per_second": 0.5,
+              "speed": 0.4,
+              "width": 0.25
+            }
+          },
+          "hold_seconds": 2.0,
+          "name": "Circle",
+          "transition": {
+            "duration_seconds": 0.5,
+            "type": "fade"
+          }
+        },
+        {
+          "effect": {
+            "effect": "bounce",
+            "params": {
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "color": {
+                "b": 0,
+                "g": 40,
+                "r": 255,
+                "w": 0
+              },
+              "intensity": 1,
+              "speed": 0.5,
+              "tail": 0.2,
+              "width": 0.08
+            }
+          },
+          "hold_seconds": 2.0,
+          "name": "Bounce",
+          "transition": {
+            "duration_seconds": 0.5,
+            "type": "fade"
+          }
+        },
+        {
+          "effect": {
+            "effect": "fire",
+            "params": {
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "ember": {
+                "b": 0,
+                "g": 0,
+                "r": 90,
+                "w": 0
+              },
+              "flame": {
+                "b": 0,
+                "g": 120,
+                "r": 255,
+                "w": 0
+              },
+              "height": 0.75,
+              "intensity": 1,
+              "lean": 0,
+              "speed": 2.5,
+              "tip": {
+                "b": 60,
+                "g": 200,
+                "r": 255,
+                "w": 30
+              },
+              "turbulence": 0.6
+            }
+          },
+          "hold_seconds": 2.0,
+          "name": "Fire",
+          "transition": {
+            "duration_seconds": 1.0,
+            "type": "fade"
+          }
+        },
+        {
+          "effect": {
+            "effect": "glitch",
+            "params": {
+              "amount": 0.67,
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "bands": 8,
+              "color_a": {
+                "b": 90,
+                "g": 0,
+                "r": 255,
+                "w": 0
+              },
+              "color_b": {
+                "b": 255,
+                "g": 220,
+                "r": 0,
+                "w": 0
+              },
+              "dropout": 0,
+              "intensity": 1,
+              "rate": 22.55,
+              "split": 0.025,
+              "tear": 0.48
+            }
+          },
+          "hold_seconds": 2.0,
+          "name": "Glitch",
+          "transition": {
+            "type": "cut"
+          }
+        },
+        {
+          "effect": {
+            "effect": "solid",
+            "params": {
+              "color": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "intensity": 0
+            }
+          },
+          "hold_seconds": 1.0,
+          "name": "Dark",
+          "transition": {
+            "type": "cut"
+          }
+        },
+        {
+          "effect": {
+            "effect": "strobe",
+            "params": {
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "color": {
+                "b": 255,
+                "g": 255,
+                "r": 255,
+                "w": 255
+              },
+              "decay": 0,
+              "duty_cycle": 0.3,
+              "frequency": 5,
+              "intensity": 1
+            }
+          },
+          "hold_seconds": 0.5,
+          "name": "Strobe",
+          "transition": {
+            "type": "cut"
+          }
+        }
+      ]
+    }
+  ],
+  "cues": [
+    {
+      "effect": {
+        "effect": "solid",
+        "params": {
+          "color": {
+            "b": 70,
+            "g": 30,
+            "r": 0,
+            "w": 0
+          }
+        }
+      },
+      "name": "WAITING",
+      "transition": {
+        "type": "cut"
+      }
+    },
+    {
+      "effect": {
+        "effect": "pulse",
+        "params": {
+          "color": {
+            "b": 0,
+            "g": 30,
+            "r": 255,
+            "w": 0
+          },
+          "speed": 1.5
+        }
+      },
+      "name": "COUNTDOWN",
+      "transition": {
+        "duration_seconds": 0.5,
+        "type": "fade"
+      }
+    },
+    {
+      "effect": {
+        "effect": "wave",
+        "params": {
+          "color": {
+            "b": 255,
+            "g": 80,
+            "r": 0,
+            "w": 20
+          },
+          "intensity": 1.0,
+          "speed": 1.4,
+          "tail": 0.35,
+          "width": 0.15
+        }
+      },
+      "name": "MATCH_START",
+      "transition": {
+        "duration_seconds": 0.5,
+        "type": "fade"
+      }
+    },
+    {
+      "effect": {
+        "effect": "paint",
+        "params": {
+          "color": {
+            "effect": "gradient",
+            "params": {
+              "angle": 0,
+              "center_x": 0.5,
+              "center_y": 0.5,
+              "end": {
+                "b": 0,
+                "g": 170,
+                "r": 255,
+                "w": 40
+              },
+              "intensity": 1,
+              "offset": 0,
+              "ping_pong": false,
+              "ramp": "brightness",
+              "repeat": 1,
+              "speed": 0,
+              "start": {
+                "b": 0,
+                "g": 0,
+                "r": 200,
+                "w": 0
+              }
+            }
+          },
+          "shape": {
+            "effect": "fire",
+            "params": {
+              "background": {
+                "b": 0,
+                "g": 0,
+                "r": 0,
+                "w": 0
+              },
+              "ember": {
+                "b": 50,
+                "g": 50,
+                "r": 50,
+                "w": 0
+              },
+              "flame": {
+                "b": 160,
+                "g": 160,
+                "r": 160,
+                "w": 0
+              },
+              "height": 0.87,
+              "intensity": 1,
+              "lean": 0,
+              "speed": 4,
+              "tip": {
+                "b": 255,
+                "g": 255,
+                "r": 255,
+                "w": 0
+              },
+              "turbulence": 0.6
+            }
+          }
+        }
+      },
+      "look": "ebd4b9128795",
+      "name": "GAMEPLAY",
+      "transition": {
+        "duration_seconds": 1.0,
+        "type": "fade"
+      }
+    },
+    {
+      "effect": {
+        "effect": "flash",
+        "params": {
+          "color": {
+            "b": 60,
+            "g": 210,
+            "r": 255,
+            "w": 60
+          },
+          "duration": 0.4
+        }
+      },
+      "name": "ROUND_WIN",
+      "transition": {
+        "type": "cut"
+      }
+    },
+    {
+      "effect": {
+        "effect": "solid",
+        "params": {
+          "color": {
+            "b": 0,
+            "g": 0,
+            "r": 60,
+            "w": 0
+          }
+        }
+      },
+      "name": "ROUND_LOSS",
+      "transition": {
+        "duration_seconds": 0.5,
+        "type": "fade"
+      }
+    },
+    {
+      "effect": {
+        "effect": "sparkle",
+        "params": {
+          "color": {
+            "b": 90,
+            "g": 215,
+            "r": 255,
+            "w": 60
+          },
+          "density": 0.25
+        }
+      },
+      "name": "MATCH_WIN",
+      "transition": {
+        "duration_seconds": 1.0,
+        "type": "fade"
+      }
+    },
+    {
+      "effect": {
+        "effect": "solid",
+        "params": {
+          "color": {
+            "b": 25,
+            "g": 35,
+            "r": 40,
+            "w": 20
+          }
+        }
+      },
+      "name": "BREAK",
+      "transition": {
+        "duration_seconds": 1.0,
+        "type": "fade"
+      }
+    },
+    {
+      "effect": {
+        "effect": "solid",
+        "params": {
+          "intensity": 0.0
+        }
+      },
+      "name": "Demo",
+      "scene": "Demo",
+      "sequence": "Demo Pixel Bar",
+      "transition": {
+        "type": "cut"
+      }
+    },
+    {
+      "effect": {
+        "effect": "gradient",
+        "params": {
+          "angle": 326,
+          "center_x": 0.26,
+          "center_y": 0,
+          "end": {
+            "b": 220,
+            "g": 0,
+            "r": 150,
+            "w": 0
+          },
+          "intensity": 1,
+          "offset": 0,
+          "ping_pong": true,
+          "ramp": "bands",
+          "repeat": 2.1,
+          "speed": 3.1,
+          "start": {
+            "b": 0,
+            "g": 170,
+            "r": 255,
+            "w": 0
+          }
+        }
+      },
+      "name": "test rgb",
+      "scene": "test_rgb",
+      "sequence": "test rgb",
+      "transition": {
+        "type": "cut"
+      }
+    }
+  ],
+  "triggers": []
+}
